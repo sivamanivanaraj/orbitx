@@ -263,6 +263,88 @@ export ORBITX_WIFI_PASSWORD=mysecret
 4. Exits immediately after launching the background worker. `wifi-on.sh` logs
    to `/data/local/tmp/orbitx-wifi-on-<run-id>.log` on the dongle.
 
+## `wifi-mode` — standalone Android Wi-Fi / hotspot controller
+
+`cmd/wifi-mode` builds a host-side Go executable. It embeds both the existing
+Wi-Fi client helper and a small Android 4.4 controller DEX, so no script or APK
+needs to be installed separately. The DEX calls Android's `IWifiManager`
+service through `app_process`; Android remains responsible for hostapd,
+bridging, and DHCP.
+
+Build from `headless-android`:
+
+```powershell
+Copy-Item .\wifi-on.sh .\cmd\wifi-mode\assets\wifi-on.sh -Force
+go build -o ..\build\wifi-mode.exe .\cmd\wifi-mode
+```
+
+To cross-compile the CLI for Go's non-mobile command-line targets (including
+Linux ARMv5, ARMv6, and ARMv7), run this from the repository root:
+
+```powershell
+.\headless-android\build-wifi-mode-all.ps1
+```
+
+By default, binaries are written to `build\wifi-mode-all`; pass `-OutputDir`
+to choose another directory. Android, iOS, and WebAssembly targets are skipped.
+For Termux on ARM, use the generated `linux-arm` binary matching the device's
+ARM version.
+
+The Android controller source is
+`cmd\wifi-mode\android\WifiModeControl.java`; its DEX is embedded in the Go
+binary. To regenerate that asset with the Android SDK:
+
+```powershell
+$tmp = Join-Path $env:TEMP "orbitx-wifi-mode-dex"
+$sdk = Join-Path $env:LOCALAPPDATA "Android\Sdk"
+New-Item -ItemType Directory -Force "$tmp\classes", "$tmp\dex" | Out-Null
+javac -source 8 -target 8 -d "$tmp\classes" .\cmd\wifi-mode\android\WifiModeControl.java
+& "$sdk\build-tools\36.1.0\d8.bat" --min-api 19 --output "$tmp\dex" "$tmp\classes\local\orbitx\wifimode\WifiModeControl.class"
+Copy-Item "$tmp\dex\classes.dex" .\cmd\wifi-mode\assets\wifi-mode.dex -Force
+```
+
+SSH defaults are `root@192.168.100.1:2222`. Set `ORBITX_SSH_PASSWORD` or the
+program prompts for it. SSH host keys must already be in
+`%USERPROFILE%\.ssh\known_hosts` (verify the fingerprint before adding the
+result of `ssh-keyscan -p 2222 192.168.100.1`, for example with
+`ssh-keyscan -p 2222 192.168.100.1 >> $HOME\.ssh\known_hosts`). Optional variables:
+`ORBITX_SSH_HOST`, `ORBITX_SSH_PORT`, `ORBITX_SSH_USER`,
+`ORBITX_SSH_KNOWN_HOSTS`.
+
+Examples:
+
+```powershell
+# Scans, lists numbered networks, and prompts for the selection/password.
+.\build\wifi-mode.exe -m w
+
+# Connect to a specified secured network; password can be supplied through env.
+$env:ORBITX_WIFI_PASSWORD = "your-wifi-password"
+.\build\wifi-mode.exe -m w -s "Home Wi-Fi"
+
+# Explicitly connect to an open Wi-Fi network.
+.\build\wifi-mode.exe -m w -s "Guest Wi-Fi" -security open
+
+# Start/restart the hotspot with a new WPA2 profile.
+$env:ORBITX_AP_PASSWORD = "your-hotspot-password"
+.\build\wifi-mode.exe -m h -s "OrbitX"
+
+# Start/restart using the saved Android hotspot profile, or stop it.
+.\build\wifi-mode.exe -m h
+.\build\wifi-mode.exe -m off
+.\build\wifi-mode.exe -m status
+```
+
+Use `-security open` to create an open hotspot; otherwise a new hotspot uses
+WPA2 and prompts for a password if none was supplied. `-m w` switches to the
+existing root Wi-Fi helper, which logs association and DHCP results. Hotspot
+operations are launched detached because changing the AP may terminate SSH;
+the program prints the remote log path and does not report success merely
+because a worker started. Worker logs are `root:shell` mode 640 so they can be
+read through USB ADB.
+If the dongle lacks `iwlist`, an interactive Wi-Fi connection now asks for the
+SSID and security type manually; for non-interactive use, pass `-s SSID` and
+`-security wpa2` or `-security open`.
+
 ## ADOPT to act like tmux but daemonless
 ```bash
 GOOS=linux GOARCH=arm GOARM=7 CGO_ENABLED=0 \
