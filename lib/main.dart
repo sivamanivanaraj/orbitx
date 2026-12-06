@@ -531,8 +531,8 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
                                                     ),
                                                     Text(
                                                       isMaster
-                                                          ? '10.0.0.1'
-                                                          : '10.0.0.2',
+                                                          ? '10.70.70.250'
+                                                          : '10.70.70.251',
                                                       style: TextStyle(
                                                         fontSize: 12,
                                                         color: Color(
@@ -575,8 +575,8 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
                                                     ),
                                                     Text(
                                                       isMaster
-                                                          ? '10.0.0.2'
-                                                          : '10.0.0.1',
+                                                          ? '10.70.70.251'
+                                                          : '10.70.70.250',
                                                       style: TextStyle(
                                                         fontSize: 12,
                                                         color: Color(
@@ -724,8 +724,8 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
                                                           authToken:
                                                               "HRyz5HYfW9B7d6Z3",
                                                   serverAddr: isMaster
-                                                      ? '10.0.0.1'
-                                                      : '10.0.0.2',
+                                                      ? '10.70.70.250'
+                                                      : '10.70.70.251',
                                                   serverPort: 7000,
                                                   proxies: [
                                                     ..._items.map((e) {
@@ -1054,8 +1054,8 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
 
   Future<void> _refreshProxyList({required bool remote}) async {
     final address = remote
-        ? (isMaster ? '10.0.0.2' : '10.0.0.1')
-        : (isMaster ? '10.0.0.1' : '10.0.0.2');
+        ? (isMaster ? '10.70.70.251' : '10.70.70.250')
+        : (isMaster ? '10.70.70.250' : '10.70.70.251');
 
     try {
       final response = await getTcpProxies(address);

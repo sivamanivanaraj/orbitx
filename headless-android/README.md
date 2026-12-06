@@ -5,7 +5,8 @@ It does not replace the Flutter Android app or the Linux executable.
 
 The helper scans/configures Wi-Fi and runs the P2P tunnel through Android's
 `VpnService`; root and `/dev/net/tun` are not required. The VPN installs only
-the `10.0.0.0/24` peer route. Android requires one-time VPN approval. After
+the peer's `10.70.70.250/32` or `10.70.70.251/32` route. Android requires
+one-time VPN approval. After
 that approval and a successful `vpn autostart`, the app's boot receiver
 reconnects the saved Wi-Fi network and starts the VPN after reboot. No system
 init files are modified.

@@ -4,7 +4,7 @@ import 'package:orbitx/helper/frp_config.dart';
 void main() {
   test('FrpcConfig retries after a failed server login', () {
     final config = FrpcConfig(
-      serverAddr: '10.0.0.1',
+      serverAddr: '10.70.70.250',
       authToken: 'test-token',
     ).toTomlString();
 

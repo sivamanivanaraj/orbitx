@@ -356,7 +356,7 @@ func applyWireGuardConfig(dev *device.Device, ip string, port int, pubKeyB64 str
 	privKeyHex := hex.EncodeToString(privateKey[:])
 	pskHex := hex.EncodeToString(derivePresharedKey())
 
-	uapi := fmt.Sprintf("private_key=%s\nreplace_peers=true\npublic_key=%s\npreshared_key=%s\nendpoint=%s:%d\nreplace_allowed_ips=true\nallowed_ip=10.0.0.1/32\nallowed_ip=10.0.0.2/32\npersistent_keepalive_interval=15\n",
+	uapi := fmt.Sprintf("private_key=%s\nreplace_peers=true\npublic_key=%s\npreshared_key=%s\nendpoint=%s:%d\nreplace_allowed_ips=true\nallowed_ip=10.70.70.250/32\nallowed_ip=10.70.70.251/32\npersistent_keepalive_interval=15\n",
 		privKeyHex, pubKeyHex, pskHex, ip, port)
 
 	if err := dev.IpcSet(uapi); err != nil {

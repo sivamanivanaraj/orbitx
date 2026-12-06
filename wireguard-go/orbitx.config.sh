@@ -4,6 +4,9 @@
 #   source ./orbitx.config.sh
 #   sudo -E ./orbitx -m server
 
+# Use the configured production database URL, not a local emulator override.
+unset FIREBASE_DATABASE_EMULATOR_HOST
+
 export ORBITX_DATABASE_URL="${ORBITX_DATABASE_URL:-https://orbitx-os-default-rtdb.asia-southeast1.firebasedatabase.app}"
 export ORBITX_UUID="${ORBITX_UUID:-af9aa286-d101-47b8-b799-2fa16d660e83}"
 export ORBITX_DEVICE_NAME="${ORBITX_DEVICE_NAME:-orbitx-ubuntu}"

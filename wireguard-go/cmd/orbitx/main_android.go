@@ -115,11 +115,13 @@ func runAndroidVPN(isHost bool, pidFile string) error {
 	}
 	defer tunDevice.Close()
 
-	internalIP := "10.0.0.2"
+	internalIP := "10.70.70.251"
+	peerIP := "10.70.70.250"
 	if isHost {
-		internalIP = "10.0.0.1"
+		internalIP = "10.70.70.250"
+		peerIP = "10.70.70.251"
 	}
-	if err := configureAndroidInterface(interfaceName, internalIP); err != nil {
+	if err := configureAndroidInterface(interfaceName, internalIP, peerIP); err != nil {
 		return err
 	}
 
@@ -208,15 +210,15 @@ func ensureAndroidTunDevice() error {
 	return nil
 }
 
-func configureAndroidInterface(interfaceName, internalIP string) error {
+func configureAndroidInterface(interfaceName, internalIP, peerIP string) error {
 	ipCommand := "/system/bin/ip"
 	if _, err := os.Stat(ipCommand); err != nil {
 		return fmt.Errorf("Android ip command is unavailable at %s: %w", ipCommand, err)
 	}
 	commands := [][]string{
-		{"addr", "replace", internalIP + "/24", "dev", interfaceName},
+		{"addr", "replace", internalIP + "/32", "dev", interfaceName},
 		{"link", "set", "dev", interfaceName, "up"},
-		{"route", "replace", "10.0.0.0/24", "dev", interfaceName},
+		{"route", "replace", peerIP + "/32", "dev", interfaceName},
 	}
 	for _, args := range commands {
 		output, err := exec.Command(ipCommand, args...).CombinedOutput()

@@ -73,11 +73,13 @@ func main() {
 	}
 	defer tunDevice.Close()
 
-	internalIP := "10.0.0.2"
+	internalIP := "10.70.70.251"
+	peerIP := "10.70.70.250"
 	if isHost {
-		internalIP = "10.0.0.1"
+		internalIP = "10.70.70.250"
+		peerIP = "10.70.70.251"
 	}
-	if err := configureLinuxInterface(interfaceName, internalIP); err != nil {
+	if err := configureLinuxInterface(interfaceName, internalIP, peerIP); err != nil {
 		fatal(err)
 	}
 
@@ -155,11 +157,11 @@ func modeIsHost(mode string) (bool, error) {
 	}
 }
 
-func configureLinuxInterface(interfaceName, internalIP string) error {
+func configureLinuxInterface(interfaceName, internalIP, peerIP string) error {
 	commands := [][]string{
-		{"addr", "replace", internalIP + "/24", "dev", interfaceName},
+		{"addr", "replace", internalIP + "/32", "dev", interfaceName},
 		{"link", "set", "dev", interfaceName, "up"},
-		{"route", "replace", "10.0.0.0/24", "dev", interfaceName},
+		{"route", "replace", peerIP + "/32", "dev", interfaceName},
 	}
 	for _, args := range commands {
 		output, err := exec.Command("ip", args...).CombinedOutput()

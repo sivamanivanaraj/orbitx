@@ -101,7 +101,8 @@ class HomeVpnService : VpnService() {
 
             // Determine internal IP and normalize role
             val isMaster = role.equals("master", ignoreCase = true) || role.equals("host", ignoreCase = true)
-            val internalIp = if (isMaster) "10.0.0.1" else "10.0.0.2"
+            val internalIp = if (isMaster) "10.70.70.250" else "10.70.70.251"
+            val peerIp = if (isMaster) "10.70.70.251" else "10.70.70.250"
             val normalizedRole = if (isMaster) "master" else "slave"
 
             Log.i(TAG, "Starting tunnel with IP $internalIp as $normalizedRole")
@@ -110,8 +111,8 @@ class HomeVpnService : VpnService() {
             val builder = Builder()
                 .setSession("OrbitX")
                 .setMtu(1280)
-                .addAddress(internalIp, 24)
-                .addRoute("10.0.0.0", 24)
+                .addAddress(internalIp, 32)
+                .addRoute(peerIp, 32)
                 .addDnsServer("1.1.1.1")
 //                .addDisallowedApplication(packageName)
 

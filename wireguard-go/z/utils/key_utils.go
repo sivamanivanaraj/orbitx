@@ -228,10 +228,10 @@ func (k *KeyUtils) Rerun() {
 		return
 	}
 
-	// FIX: Use internal VPN IPs (10.0.0.x) instead of Public IPs for the Interface Address
-	internalIP := "10.0.0.2"
+	// Use internal VPN addresses instead of public endpoints on the TUN interface.
+	internalIP := "10.70.70.251"
 	if muIsHost {
-		internalIP = "10.0.0.1"
+		internalIP = "10.70.70.250"
 	}
 
 	generator := &WireGuardConfigGenerator{}
@@ -241,7 +241,7 @@ func (k *KeyUtils) Rerun() {
 		PeerPublicKey: p.WireguardPublicKey,
 		MyPrivateKey:  privKey,
 		MyAddress:     fmt.Sprintf("%s/32", internalIP),
-	}, "1.1.1.1", "10.0.0.1/32,10.0.0.2/32", 25, derivePresharedKey(k.uuid, secret))
+	}, "1.1.1.1", "10.70.70.250/32,10.70.70.251/32", 25, derivePresharedKey(k.uuid, secret))
 	if config == "" {
 		fmt.Println("[vpnengine] Failed to generate WireGuard configuration: invalid key encoding")
 		return

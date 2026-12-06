@@ -63,14 +63,15 @@ class HomeVpnService : VpnService() {
         cleanupNativeOnly()
         val isServer = role == "server"
         val normalizedRole = if (isServer) "master" else "slave"
-        val internalIp = if (isServer) "10.0.0.1" else "10.0.0.2"
+        val internalIp = if (isServer) "10.70.70.250" else "10.70.70.251"
+        val peerIp = if (isServer) "10.70.70.251" else "10.70.70.250"
 
         try {
             val pfd = Builder()
                 .setSession("OrbitX")
                 .setMtu(1280)
-                .addAddress(internalIp, 24)
-                .addRoute("10.0.0.0", 24)
+                .addAddress(internalIp, 32)
+                .addRoute(peerIp, 32)
                 .establish() ?: error("VPN establish() returned no tunnel")
 
             val fd = pfd.detachFd()
