@@ -9,8 +9,30 @@ rm -f ~/.orbitx/orbitx_keys.json
 
 bash build.orbitx.sh
 source ./orbitx.config.sh
-sudo -E ./orbitx -m client
+sudo -E ./orbitx -m server
 ```
+
+`server` mode enables IPv4 forwarding and narrowly scoped NAT by default so
+the paired client can use the server as an Internet gateway. The host needs
+root privileges, an IPv4 uplink, and a supported firewall tool. OrbitX tries
+`iptables`, `iptables-nft`, `iptables-legacy`, then native `nft` rules. Use `-r`
+to disable forwarding and advertise P2P-only capability:
+
+```bash
+sudo -E ./orbitx -m server -r
+```
+
+The client uses P2P-only routing. In OrbitX Android, select **Internet through
+peer** to route IPv4 traffic through a peer that advertises gateway capability.
+The app remains excluded from its own VPN so STUN endpoint discovery uses the
+underlying network. The request fails explicitly when the paired peer is not
+an enabled gateway.
+
+Forwarding rules are scoped to the peer tunnel address. iptables rules use
+OrbitX-owned chains; nftables rules use an OrbitX-owned table. On normal
+shutdown, the CLI removes its rules and restores the previous
+`/proc/sys/net/ipv4/ip_forward` value. Gateway mode fails rather than silently
+running without forwarding if the required privileges or tools are unavailable.
 ## Usage
 
 Most Linux kernel WireGuard users are used to adding an interface with `ip link add wg0 type wireguard`. With wireguard-go, instead simply run:

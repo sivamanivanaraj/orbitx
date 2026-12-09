@@ -3,13 +3,12 @@
 This is an isolated ADB-controlled path for the Android 4.4/API-19 UFI dongle.
 It does not replace the Flutter Android app or the Linux executable.
 
-The helper scans/configures Wi-Fi and runs the P2P tunnel through Android's
-`VpnService`; root and `/dev/net/tun` are not required. The VPN installs only
-the peer's `10.70.70.250/32` or `10.70.70.251/32` route. Android requires
-one-time VPN approval. After
-that approval and a successful `vpn autostart`, the app's boot receiver
-reconnects the saved Wi-Fi network and starts the VPN after reboot. No system
-init files are modified.
+The helper scans/configures Wi-Fi and runs the tunnel through Android's
+`VpnService`. The APK service itself is unprivileged; server-role Internet
+gateway mode therefore requires a root ADB shell (for example, `adb root`) to
+enable IPv4 forwarding and peer-scoped firewall/NAT rules. It does not use or
+require an `su` binary. Android requires one-time VPN approval. P2P-only mode
+installs only the peer's `10.70.70.250/32` or `10.70.70.251/32` route.
 
 ## One-command PowerShell runner
 
@@ -36,10 +35,14 @@ require approving Android's VPN prompt. After setup:
 .\run.headless.ps1 -Action scan
 ```
 
-`start` and `continue` are equivalent. `stop` stops the VPN but leaves Wi-Fi
-and mobile data enabled; it disables boot autostart until `start`/`continue` is
-run again. The default ADB serial is `19f8a041`; pass `-Serial <adb-serial>` if
-it changes.
+`start` and `continue` are equivalent. The default server role advertises an
+Internet gateway only after root forwarding rules are installed. Use
+`vpn start -r server` (or set `ORBITX_RESTRICTED=true`) to run P2P-only. The
+client role does not provide gateway forwarding. `stop` restores the prior
+IPv4-forwarding state and removes OrbitX firewall chains, but leaves Wi-Fi and
+mobile data enabled; it disables boot autostart until `start`/`continue` is run
+again. The default ADB serial is `19f8a041`; pass `-Serial <adb-serial>` if it
+changes.
 
 ## Root Wi-Fi client connection
 
@@ -113,21 +116,25 @@ ADB or another shell with `sh /data/local/tmp/orbitx-headless.sh start`.
 Use `continue`, `stop`, `status`, or `logs` as the first argument for the other
 VPN actions.
 The script is executable by all users; the config files stay shell-owned and
-mode `600` so Wi-Fi and pairing secrets are not world-readable. After the first
-VPN approval and successful autostart, the app's boot receiver reconnects and
-starts the VPN without a laptop.
+mode `600` so Wi-Fi and pairing secrets are not world-readable. P2P-only mode
+can autostart from the APK after approval. Gateway mode is intentionally not
+autostarted by the APK because privileged forwarding must be configured by the
+root ADB shell controller after boot.
 
 ## Scan and connect
 
 ```powershell
 adb shell sh /data/local/tmp/orbitx-headless.sh wifi-scan
 adb shell sh /data/local/tmp/orbitx-headless.sh vpn autostart
+adb shell sh /data/local/tmp/orbitx-headless.sh vpn start -r server
 ```
 
 `wifi-scan` prints visible SSIDs, security types, and signal levels. `vpn
 autostart` reads the config files, saves/selects the Wi-Fi network, applies the
 configured uplink mode (`auto` by default), and starts the VPN using the
-configured role (`server` by default). `auto` enables Wi-Fi and mobile data; if
+configured role (`server` by default). A server uses Internet gateway mode by
+default; `ORBITX_RESTRICTED=true` opts out. Run gateway commands from a root
+ADB shell; if adbd is not root, use P2P-only mode. `auto` enables Wi-Fi and mobile data; if
 Wi-Fi setup fails, it reports the failure and continues with mobile data only.
 Use `wifi-only` to require Wi-Fi or `mobile-only` to skip Wi-Fi setup and use the
 SIM data connection.
@@ -305,10 +312,14 @@ Copy-Item "$tmp\dex\classes.dex" .\cmd\wifi-mode\assets\wifi-mode.dex -Force
 ```
 
 SSH defaults are `root@192.168.100.1:2222`. Set `ORBITX_SSH_PASSWORD` or the
-program prompts for it. SSH host keys must already be in
-`%USERPROFILE%\.ssh\known_hosts` (verify the fingerprint before adding the
-result of `ssh-keyscan -p 2222 192.168.100.1`, for example with
-`ssh-keyscan -p 2222 192.168.100.1 >> $HOME\.ssh\known_hosts`). Optional variables:
+program prompts for it. SSH host keys must already be in the current user's
+`~/.ssh/known_hosts` (on Termux, `$HOME/.ssh/known_hosts`). Since the SSH port
+is 2222, the entry must be keyed as `[192.168.100.1]:2222`. Verify the
+fingerprint before adding the result of `ssh-keyscan -p 2222 192.168.100.1`,
+for example with
+`ssh-keyscan -p 2222 192.168.100.1 >> $HOME/.ssh/known_hosts`. Use
+`--known-hosts /path/to/known_hosts` or `ORBITX_SSH_KNOWN_HOSTS` if the file is
+stored elsewhere. Optional variables:
 `ORBITX_SSH_HOST`, `ORBITX_SSH_PORT`, `ORBITX_SSH_USER`,
 `ORBITX_SSH_KNOWN_HOSTS`.
 

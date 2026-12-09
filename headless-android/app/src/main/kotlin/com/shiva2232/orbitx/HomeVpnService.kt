@@ -83,7 +83,13 @@ class HomeVpnService : VpnService() {
                 error("Submitting the VPN tunnel failed (code $submitResult)")
             }
 
-            val engineResult = VpnBridge.startEngine(pairingHash, normalizedRole, secret)
+            val engineResult = VpnBridge.startEngine(
+                pairingHash,
+                normalizedRole,
+                secret,
+                false,
+                false,
+            )
             if (engineResult != 0) {
                 if (engineResult in -3..-1) closeRawFd(fd)
                 activeTunFd = -1
@@ -151,6 +157,7 @@ class HomeVpnService : VpnService() {
         const val EXTRA_PAIRING_HASH = "pairingHash"
         const val EXTRA_ROLE = "role"
         const val EXTRA_SECRET = "presharedSecret"
+        const val EXTRA_INTERNET_GATEWAY = "internetGateway"
 
         @Volatile
         private var instance: HomeVpnService? = null

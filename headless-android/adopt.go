@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"syscall"
-	"time"
 )
 
 const workerMode = "__adopt_worker"
@@ -28,7 +27,7 @@ func main() {
 func launcherMain(args []string) error {
 	fs := flag.NewFlagSet("adopt", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
-	logPath := fs.String("log", "", "append command output to this file (default: /data/local/tmp/adopt-TIMESTAMP.log)")
+	logPath := fs.String("log", "", "append command output to this file (default: discard output)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -47,21 +46,26 @@ func launcherMain(args []string) error {
 		return fmt.Errorf("resolve command path: %w", err)
 	}
 
+	var outputFile *os.File
 	if *logPath == "" {
-		*logPath = fmt.Sprintf("/data/local/tmp/adopt-%s.log", time.Now().Format("20060102-150405.000000000"))
+		outputFile, err = os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+		if err != nil {
+			return fmt.Errorf("open %s for detached output: %w", os.DevNull, err)
+		}
+	} else {
+		if err := os.MkdirAll(filepath.Dir(*logPath), 0755); err != nil {
+			return fmt.Errorf("create log directory: %w", err)
+		}
+		outputFile, err = os.OpenFile(*logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
+		if err != nil {
+			return fmt.Errorf("open log file %q: %w", *logPath, err)
+		}
+		_ = outputFile.Chmod(0600)
 	}
-	if err := os.MkdirAll(filepath.Dir(*logPath), 0755); err != nil {
-		return fmt.Errorf("create log directory: %w", err)
-	}
-	logFile, err := os.OpenFile(*logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
-	if err != nil {
-		return fmt.Errorf("open log file %q: %w", *logPath, err)
-	}
-	_ = logFile.Chmod(0600)
 
 	self, err := os.Executable()
 	if err != nil {
-		logFile.Close()
+		outputFile.Close()
 		return fmt.Errorf("locate adopt executable: %w", err)
 	}
 
@@ -71,25 +75,28 @@ func launcherMain(args []string) error {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	devNull, err := os.Open(os.DevNull)
 	if err != nil {
-		logFile.Close()
+		outputFile.Close()
 		return fmt.Errorf("open %s for detached stdin: %w", os.DevNull, err)
 	}
 	cmd.Stdin = devNull
-	cmd.Stdout = logFile
-	cmd.Stderr = logFile
+	cmd.Stdout = outputFile
+	cmd.Stderr = outputFile
 	cmd.Env = os.Environ()
 
 	if err := cmd.Start(); err != nil {
 		devNull.Close()
-		logFile.Close()
+		outputFile.Close()
 		return fmt.Errorf("start detached process: %w", err)
 	}
 	_ = devNull.Close()
 	pid := cmd.Process.Pid
 	releaseErr := cmd.Process.Release()
-	closeErr := logFile.Close()
+	closeErr := outputFile.Close()
 
-	fmt.Printf("Adopted process started.\nPID: %d\nLog: %s\n", pid, *logPath)
+	fmt.Printf("Adopted process started.\nPID: %d\n", pid)
+	if *logPath != "" {
+		fmt.Printf("Log: %s\n", *logPath)
+	}
 	if releaseErr != nil {
 		return fmt.Errorf("process started (PID %d), but release failed: %w", pid, releaseErr)
 	}
@@ -119,7 +126,7 @@ Examples:
   adopt ping google.com
   adopt --log /data/local/tmp/web.log /system/bin/sh -c 'while true; do date; sleep 5; done'
 
-The command runs in a new session, with stdin detached and stdout/stderr
-appended to a private log file. This is not a service manager: it does not
-restart a command if it exits.`)
+The command runs in a new session with stdin detached. By default stdout and
+stderr are discarded; use --log to append output to a private log file. This
+is not a service manager: it does not restart a command if it exits.`)
 }

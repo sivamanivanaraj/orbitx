@@ -67,14 +67,16 @@ class VpnController {
   Future<bool> requestPermissionAndStart(
     String pairingHash,
     String role,
-    String preshared,
-  ) async {
+    String preshared, {
+    required bool internetMode,
+  }) async {
     final completer = Completer<bool>();
     _tunReadyCompleter = completer;
     final ok = await _platform.invokeMethod('requestPermission', {
       'pairingHash': pairingHash,
       'role': role,
       'presharedSecret': preshared,
+      'internetMode': internetMode,
     });
     debugPrint("permission granted? $ok");
     if (ok != true) {

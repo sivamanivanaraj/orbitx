@@ -33,6 +33,7 @@
                 <action android:name="com.shiva2232.orbitx.headless.VPN_START" />
                 <action android:name="com.shiva2232.orbitx.headless.VPN_STOP" />
                 <action android:name="com.shiva2232.orbitx.headless.VPN_STATUS" />
+                <action android:name="com.shiva2232.orbitx.headless.VPN_GATEWAY" />
             </intent-filter>
         </receiver>
         <receiver

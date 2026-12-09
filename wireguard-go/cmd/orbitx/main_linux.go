@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"sync"
 	"syscall"
+	"time"
 
 	firebase "firebase.google.com/go/v4"
 	"firebase.google.com/go/v4/db"
@@ -28,6 +29,7 @@ const defaultDatabaseURL = "https://orbitx-os-default-rtdb.asia-southeast1.fireb
 
 func main() {
 	mode := flag.String("m", "", "VPN mode: server or client")
+	restricted := flag.Bool("r", false, "disable internet gateway forwarding; restrict to P2P")
 	flag.Parse()
 
 	isHost, err := modeIsHost(*mode)
@@ -92,9 +94,25 @@ func main() {
 	logger := device.NewLogger(device.LogLevelVerbose, "ORBITX: ")
 	wgDevice := device.NewDevice(tunDevice, bind, logger)
 	var restartOnce sync.Once
+	var gatewayMu sync.Mutex
+	var gateway *bastionForwarding
+	closeGateway := func() error {
+		gatewayMu.Lock()
+		current := gateway
+		gateway = nil
+		gatewayMu.Unlock()
+		if current != nil {
+			return current.Close()
+		}
+		return nil
+	}
 	wgDevice.UnknownPacketHandler = func(_ conn.Endpoint) {
 		restartOnce.Do(func() {
 			logger.Errorf("Unknown UDP packet detected; restarting Linux VPN with the current privilege and environment")
+			if err := closeGateway(); err != nil {
+				logger.Errorf("Failed to clean up gateway forwarding before restart: %v", err)
+				return
+			}
 			if err := restartCurrentProcess(); err != nil {
 				logger.Errorf("Failed to restart Linux VPN: %v", err)
 			}
@@ -117,6 +135,25 @@ func main() {
 	if err != nil {
 		fatal(fmt.Errorf("resolve STUN server: %w", err))
 	}
+	if isHost && !*restricted {
+		uplink, err := detectUplinkInterface(interfaceName)
+		if err != nil {
+			fatal(err)
+		}
+		createdGateway, err := enableBastionForwarding(interfaceName, uplink, "10.70.70.251")
+		if err != nil {
+			fatal(err)
+		}
+		gatewayMu.Lock()
+		gateway = createdGateway
+		gatewayMu.Unlock()
+		keys.SetInternetGateway(true)
+		defer func() {
+			if err := closeGateway(); err != nil {
+				fmt.Fprintf(os.Stderr, "orbitx: restore gateway forwarding: %v\n", err)
+			}
+		}()
+	}
 
 	keys.StartVPNShared(ctx, func(packet []byte) error {
 		return stdBind.SendStunPacket(packet, stunAddr)
@@ -131,6 +168,11 @@ func main() {
 	}
 	fmt.Printf("orbitx: running as %s on %s\n", role, interfaceName)
 	<-ctx.Done()
+	offlineCtx, offlineCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	if err := keys.MarkOffline(offlineCtx); err != nil {
+		fmt.Fprintf(os.Stderr, "orbitx: mark peer offline: %v\n", err)
+	}
+	offlineCancel()
 	keys.GetStunClient().Stop()
 }
 

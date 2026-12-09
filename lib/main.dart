@@ -91,6 +91,7 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
   bool tunnelConnected = false;
   bool vpnEnabled = false;
   bool vpnTransitioning = false;
+  bool _internetModeEnabled = false;
   double width = 0.0;
   final PageController pageController = PageController(initialPage: 0);
   double steps = 0;
@@ -350,6 +351,25 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
                                         },
                                 ),
                               ],
+                            ),
+                          ),
+                          Container(
+                            width:
+                                MediaQuery.of(context).size.shortestSide * 0.9,
+                            margin: const EdgeInsets.only(top: 8),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: SwitchListTile(
+                              title: const Text('Internet through peer'),
+                              subtitle: const Text(
+                                'Send IPv4 traffic through a gateway-capable peer',
+                              ),
+                              value: _internetModeEnabled,
+                              onChanged: vpnEnabled || vpnTransitioning
+                                  ? null
+                                  : _setInternetMode,
                             ),
                           ),
                           Padding(
@@ -1105,6 +1125,7 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     _loadUuid();
+    _loadInternetMode();
     WidgetsBinding.instance.addObserver(this);
     service.listening.listen((on) {
       debugPrint("executing");
@@ -1164,6 +1185,22 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
           tunnelPeerIp = null;
           tunnelPeerPort = null;
         });
+      } else if (event['event'] == 'startFailed') {
+        final code = event['code'] as int?;
+        if (!mounted) return;
+        setState(() {
+          vpnEnabled = false;
+          vpnTransitioning = false;
+          tunnelConnected = false;
+          tunnelPeerIp = null;
+          tunnelPeerPort = null;
+        });
+        final message = code == -8
+            ? 'Internet mode requires a peer with gateway forwarding enabled'
+            : 'VPN failed to start (code ${code ?? 'unknown'})';
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(message)),
+        );
       }
     });
     _vpnLogSub = controller.logs.listen(
@@ -1261,6 +1298,24 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
         'af9aa286-d101-47b8-b799-2fa16d660e83';
   }
 
+  Future<void> _loadInternetMode() async {
+    final preferences = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    setState(() {
+      _internetModeEnabled =
+          preferences.getBool('vpn_internet_mode') ?? false;
+    });
+  }
+
+  Future<void> _setInternetMode(bool enabled) async {
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.setBool('vpn_internet_mode', enabled);
+    if (!mounted) return;
+    setState(() {
+      _internetModeEnabled = enabled;
+    });
+  }
+
   Future<void> _setVpnEnabled(bool enabled) async {
     if (vpnTransitioning) return;
     setState(() {
@@ -1318,6 +1373,7 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
       pairingHash,
       currentRole,
       'orbitx_p2p_default_secret',
+    internetMode: _internetModeEnabled,
     );
       if (!mounted) return;
       setState(() {

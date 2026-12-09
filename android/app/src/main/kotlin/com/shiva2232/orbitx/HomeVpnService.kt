@@ -9,6 +9,7 @@ import android.content.pm.ServiceInfo
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.CoroutineScope
@@ -65,6 +66,8 @@ class HomeVpnService : VpnService() {
             val uuid = intent.getStringExtra("pairingHash") ?: ""
             val role = intent.getStringExtra("role") ?: ""
             val secret = intent.getStringExtra("presharedSecret") ?: ""
+            val internetMode = intent.getBooleanExtra("internetMode", false)
+            val internetGateway = intent.getBooleanExtra("internetGateway", false)
             
             // Cancel any pending startup or status observation from a previous session
             tunnelJob?.cancel()
@@ -72,7 +75,7 @@ class HomeVpnService : VpnService() {
             restartInProgress = false
             
             tunnelJob = serviceScope.launch {
-                startTunnel(uuid, role, secret)
+                startTunnel(uuid, role, secret, internetMode, internetGateway)
             }
         } else if (action == "STOP_VPN") {
             cleanupResources()
@@ -94,7 +97,14 @@ class HomeVpnService : VpnService() {
         }
     }
 
-    private suspend fun startTunnel(uuid: String, role: String, secret: String) {
+    private suspend fun startTunnel(
+        uuid: String,
+        role: String,
+        secret: String,
+        internetMode: Boolean,
+        internetGateway: Boolean,
+        internetRouteInstalled: Boolean = false,
+    ) {
         try {
             // Clean up native resources before re-starting to prevent conflicts
             cleanupNativeOnly()
@@ -112,9 +122,13 @@ class HomeVpnService : VpnService() {
                 .setSession("OrbitX")
                 .setMtu(1280)
                 .addAddress(internalIp, 32)
-                .addRoute(peerIp, 32)
                 .addDnsServer("1.1.1.1")
-//                .addDisallowedApplication(packageName)
+                .addDisallowedApplication(packageName)
+            if (internetRouteInstalled) {
+                builder.addRoute("0.0.0.0", 0)
+            } else {
+                builder.addRoute(peerIp, 32)
+            }
 
             val pfd = builder.establish() ?: error("VPN establish() failed")
             
@@ -138,7 +152,13 @@ class HomeVpnService : VpnService() {
                     return
                 }
                 // Start the engine
-                val engineResult = VpnBridge.startEngine(uuid, normalizedRole, secret)
+                val engineResult = VpnBridge.startEngine(
+                    uuid,
+                    normalizedRole,
+                    secret,
+                    internetMode,
+                    internetGateway,
+                )
                 if (engineResult != 0) {
                     Log.e(TAG, "Native VPN engine failed to start (code $engineResult)")
                     if (engineResult >= -3 && engineResult <= -1) {
@@ -151,7 +171,14 @@ class HomeVpnService : VpnService() {
                 }
                 
                 sendBroadcast(Intent("com.shiva2232.orbitx.TUN_READY").setPackage(packageName))
-                observeEngineStatus(uuid, normalizedRole, secret)
+                observeEngineStatus(
+                    uuid,
+                    normalizedRole,
+                    secret,
+                    internetMode,
+                    internetGateway,
+                    internetRouteInstalled,
+                )
                 Log.i(TAG, "Native engine started successfully")
             } catch (t: Throwable) {
                 Log.e(TAG, "Native engine startup failed", t)
@@ -176,22 +203,49 @@ class HomeVpnService : VpnService() {
         )
     }
 
-    private fun observeEngineStatus(uuid: String, role: String, secret: String) {
+    private fun observeEngineStatus(
+        uuid: String,
+        role: String,
+        secret: String,
+        internetMode: Boolean,
+        internetGateway: Boolean,
+        internetRouteInstalled: Boolean,
+    ) {
         statusJob?.cancel()
         statusJob = serviceScope.launch {
             var lastEndpoint = ""
             var wasConnected = false
+            var routeUpdateInProgress = false
+            var gatewayWaitStartedAt = 0L
             while (isActive && activeTunFd != -1) {
                 try {
                     val status = org.json.JSONObject(VpnBridge.getStatusJSON().orEmpty())
                     val state = status.optString("state")
+                    val gatewayUnavailable = status.optBoolean("gatewayUnavailable")
+                    val peerInternetGateway = status.optBoolean("peerInternetGateway")
+                    if (internetMode && gatewayUnavailable) {
+                        if (gatewayWaitStartedAt == 0L) {
+                            gatewayWaitStartedAt = SystemClock.elapsedRealtime()
+                        } else if (
+                            internetRouteInstalled ||
+                            SystemClock.elapsedRealtime() - gatewayWaitStartedAt >= 30_000
+                        ) {
+                            Log.e(TAG, "Internet mode requested but paired peer is not an enabled gateway")
+                            sendStartFailed(-8)
+                            cleanupResources()
+                            stopSelf()
+                            return@launch
+                        }
+                    } else if (peerInternetGateway) {
+                        gatewayWaitStartedAt = 0L
+                    }
                     if (!restartInProgress && status.optBoolean("restartRequested")) {
                         restartInProgress = true
                         Log.w(TAG, "Native VPN requested restart after an unknown UDP packet")
                         serviceScope.launch {
                             cleanupNativeOnly()
                             delay(250)
-                            startTunnel(uuid, role, secret)
+                            startTunnel(uuid, role, secret, internetMode, internetGateway)
                             restartInProgress = false
                         }
                         return@launch
@@ -208,6 +262,21 @@ class HomeVpnService : VpnService() {
                                 .putExtra("peerPort", peerPort))
                         }
                         wasConnected = true
+                        if (
+                            internetMode &&
+                            peerInternetGateway &&
+                            !internetRouteInstalled &&
+                            !routeUpdateInProgress
+                        ) {
+                            routeUpdateInProgress = true
+                            serviceScope.launch {
+                                Log.i(TAG, "Gateway peer handshake is ready; enabling the IPv4 default route")
+                                cleanupNativeOnly()
+                                delay(250)
+                                startTunnel(uuid, role, secret, internetMode, internetGateway, true)
+                            }
+                            return@launch
+                        }
                     } else if (wasConnected) {
                         wasConnected = false
                         lastEndpoint = ""

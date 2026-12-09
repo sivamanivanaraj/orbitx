@@ -32,6 +32,7 @@ const androidDefaultDatabaseURL = "https://orbitx-os-default-rtdb.asia-southeast
 
 func main() {
 	mode := flag.String("m", "", "VPN mode: server or client")
+	restricted := flag.Bool("r", false, "disable internet gateway forwarding; restrict to P2P")
 	daemon := flag.Bool("daemon", false, "run the VPN in the background")
 	stop := flag.Bool("stop", false, "stop the background VPN")
 	status := flag.Bool("status", false, "show background VPN process status")
@@ -67,12 +68,12 @@ func main() {
 	if err != nil {
 		fatal(err)
 	}
-	if err := runAndroidVPN(isHost, *pidFile); err != nil {
+	if err := runAndroidVPN(isHost, *pidFile, *restricted); err != nil {
 		fatal(err)
 	}
 }
 
-func runAndroidVPN(isHost bool, pidFile string) error {
+func runAndroidVPN(isHost bool, pidFile string, restricted bool) error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 
@@ -105,6 +106,7 @@ func runAndroidVPN(isHost bool, pidFile string) error {
 		filepath.Join(filesDir, "orbitx_keys.json"),
 	)
 	keys.SetPresharedSecret(presharedSecret)
+	keys.SetInternetGateway(isHost && !restricted)
 	if err := keys.Init(); err != nil {
 		return fmt.Errorf("initialize WireGuard keys: %w", err)
 	}
@@ -123,6 +125,21 @@ func runAndroidVPN(isHost bool, pidFile string) error {
 	}
 	if err := configureAndroidInterface(interfaceName, internalIP, peerIP); err != nil {
 		return err
+	}
+	if isHost && !restricted {
+		uplink, err := detectUplinkInterface(interfaceName)
+		if err != nil {
+			return err
+		}
+		gateway, err := enableBastionForwarding(interfaceName, uplink, "10.70.70.251")
+		if err != nil {
+			return err
+		}
+		defer func() {
+			if err := gateway.Close(); err != nil {
+				fmt.Fprintf(os.Stderr, "orbitx: restore gateway forwarding: %v\n", err)
+			}
+		}()
 	}
 
 	bind := conn.NewDefaultBind()
@@ -162,6 +179,11 @@ func runAndroidVPN(isHost bool, pidFile string) error {
 	}
 	fmt.Printf("orbitx: running as %s on %s\n", role, interfaceName)
 	<-ctx.Done()
+	offlineCtx, offlineCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	if err := keys.MarkOffline(offlineCtx); err != nil {
+		fmt.Fprintf(os.Stderr, "orbitx: mark peer offline: %v\n", err)
+	}
+	offlineCancel()
 	keys.GetStunClient().Stop()
 	if pidFile != "" {
 		_ = os.Remove(pidFile)

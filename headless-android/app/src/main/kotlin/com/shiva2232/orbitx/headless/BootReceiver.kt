@@ -21,6 +21,10 @@ class BootReceiver : BroadcastReceiver() {
             Log.i(TAG, "No saved VPN configuration; skipping boot start")
             return
         }
+        if (config.internetGateway) {
+            Log.e(TAG, "Gateway VPN autostart requires the root ADB shell controller; refusing unforwarded startup")
+            return
+        }
 
         val pendingResult = goAsync()
         Thread({

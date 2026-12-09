@@ -725,12 +725,15 @@ func promptPassword(label string) (string, error) {
 }
 
 func defaultKnownHostsPath() string {
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		return filepath.Join(home, ".ssh", "known_hosts")
+	}
+	if home := firstNonEmpty(os.Getenv("HOME"), os.Getenv("USERPROFILE")); home != "" {
+		return filepath.Join(home, ".ssh", "known_hosts")
+	}
 	current, err := user.Current()
 	if err == nil && current.HomeDir != "" {
 		return filepath.Join(current.HomeDir, ".ssh", "known_hosts")
-	}
-	if home := os.Getenv("USERPROFILE"); home != "" {
-		return filepath.Join(home, ".ssh", "known_hosts")
 	}
 	return filepath.Join(".", ".ssh", "known_hosts")
 }

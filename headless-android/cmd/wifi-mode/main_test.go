@@ -165,6 +165,17 @@ func TestNormalizeSecurity(t *testing.T) {
 	}
 }
 
+func TestDefaultKnownHostsPathUsesCurrentHomeDirectory(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	want := filepath.Join(home, ".ssh", "known_hosts")
+	if got := defaultKnownHostsPath(); got != want {
+		t.Fatalf("defaultKnownHostsPath() = %q, want %q", got, want)
+	}
+}
+
 func TestEmbeddedWifiHelperMatchesSource(t *testing.T) {
 	source, err := os.ReadFile(filepath.Join("..", "..", "wifi-on.sh"))
 	if err != nil {

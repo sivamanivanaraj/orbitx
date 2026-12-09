@@ -8,18 +8,31 @@ internal object OrbitxConfigStore {
     private const val PAIRING_HASH = "pairing_hash"
     private const val VPN_ROLE = "vpn_role"
     private const val VPN_SECRET = "vpn_secret"
+    private const val VPN_INTERNET_GATEWAY = "vpn_internet_gateway"
 
-    data class VpnConfig(val pairingHash: String, val role: String, val secret: String)
+    data class VpnConfig(
+        val pairingHash: String,
+        val role: String,
+        val secret: String,
+        val internetGateway: Boolean,
+    )
 
     fun saveWifiSsid(context: Context, ssid: String) {
         preferences(context).edit().putString(WIFI_SSID, ssid).apply()
     }
 
-    fun saveVpn(context: Context, pairingHash: String, role: String, secret: String) {
+    fun saveVpn(
+        context: Context,
+        pairingHash: String,
+        role: String,
+        secret: String,
+        internetGateway: Boolean,
+    ) {
         preferences(context).edit()
             .putString(PAIRING_HASH, pairingHash)
             .putString(VPN_ROLE, role)
             .putString(VPN_SECRET, secret)
+            .putBoolean(VPN_INTERNET_GATEWAY, internetGateway)
             .apply()
     }
 
@@ -28,7 +41,12 @@ internal object OrbitxConfigStore {
             .remove(PAIRING_HASH)
             .remove(VPN_ROLE)
             .remove(VPN_SECRET)
+            .remove(VPN_INTERNET_GATEWAY)
             .apply()
+    }
+
+    fun saveGatewayCapability(context: Context, enabled: Boolean) {
+        preferences(context).edit().putBoolean(VPN_INTERNET_GATEWAY, enabled).apply()
     }
 
     fun loadVpn(context: Context): VpnConfig? {
@@ -37,7 +55,12 @@ internal object OrbitxConfigStore {
         val role = preferences.getString(VPN_ROLE, null) ?: return null
         val secret = preferences.getString(VPN_SECRET, null) ?: return null
         if (pairingHash.isBlank() || secret.isBlank() || role !in setOf("server", "client")) return null
-        return VpnConfig(pairingHash, role, secret)
+        return VpnConfig(
+            pairingHash,
+            role,
+            secret,
+            preferences.getBoolean(VPN_INTERNET_GATEWAY, false),
+        )
     }
 
     fun loadWifiSsid(context: Context): String? =

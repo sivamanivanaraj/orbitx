@@ -25,20 +25,21 @@ import (
 )
 
 type KeyUtils struct {
-	isHost      bool
-	privateKey  string
-	publicKey   string
-	stunClient  *stun.StunClient
-	db          *db.Client
-	databaseURL string
-	uuid        string
-	deviceName  string
-	peer        *models.SignalingPeer
-	current     *models.SignalingPeer
-	mu          sync.Mutex
-	conn        *net.UDPConn
-	keysPath    string
-	secret      string
+	isHost          bool
+	privateKey      string
+	publicKey       string
+	stunClient      *stun.StunClient
+	db              *db.Client
+	databaseURL     string
+	uuid            string
+	deviceName      string
+	peer            *models.SignalingPeer
+	current         *models.SignalingPeer
+	mu              sync.Mutex
+	conn            *net.UDPConn
+	keysPath        string
+	secret          string
+	internetGateway bool
 
 	OnStartVPN func(config string)
 	OnStopVPN  func()
@@ -48,6 +49,33 @@ func (k *KeyUtils) SetPresharedSecret(secret string) {
 	k.mu.Lock()
 	k.secret = secret
 	k.mu.Unlock()
+}
+
+func (k *KeyUtils) SetInternetGateway(enabled bool) {
+	k.mu.Lock()
+	k.internetGateway = enabled
+	k.mu.Unlock()
+}
+
+func (k *KeyUtils) MarkOffline(ctx context.Context) error {
+	role := "slave"
+	if k.isHost {
+		role = "master"
+	}
+	k.mu.Lock()
+	k.internetGateway = false
+	k.mu.Unlock()
+
+	path := fmt.Sprintf("pairings/%s/%s", k.uuid, role)
+	update := map[string]interface{}{
+		"online":          false,
+		"internetGateway": false,
+		"updatedAt":       time.Now().UnixMilli(),
+	}
+	if err := k.db.NewRef(path).Update(ctx, update); err != nil {
+		return fmt.Errorf("mark local peer offline: %w", err)
+	}
+	return nil
 }
 
 type Keys struct {
@@ -163,6 +191,7 @@ func (k *KeyUtils) StartVPNShared(ctx context.Context, sendStun func([]byte) err
 				UpdatedAt:          nowMilli,
 				LastSeen:           nowMilli,
 				ProtocolVersion:    1,
+				InternetGateway:    k.internetGateway,
 			}
 			k.current = &current
 			peerData := current.ToMap()
@@ -234,6 +263,11 @@ func (k *KeyUtils) Rerun() {
 		internalIP = "10.70.70.250"
 	}
 
+	peerTunnelIP := "10.70.70.250/32"
+	if muIsHost {
+		peerTunnelIP = "10.70.70.251/32"
+	}
+
 	generator := &WireGuardConfigGenerator{}
 	config := generator.GenerateWithPresharedKey(models.WireGuardPeer{
 		EndpointIP:    p.PublicIP,
@@ -241,7 +275,7 @@ func (k *KeyUtils) Rerun() {
 		PeerPublicKey: p.WireguardPublicKey,
 		MyPrivateKey:  privKey,
 		MyAddress:     fmt.Sprintf("%s/32", internalIP),
-	}, "1.1.1.1", "10.70.70.250/32,10.70.70.251/32", 25, derivePresharedKey(k.uuid, secret))
+	}, "1.1.1.1", peerTunnelIP, 25, derivePresharedKey(k.uuid, secret))
 	if config == "" {
 		fmt.Println("[vpnengine] Failed to generate WireGuard configuration: invalid key encoding")
 		return
@@ -495,11 +529,12 @@ func (k *KeyUtils) updatePeer(data map[string]interface{}, path string) {
 		DeviceName:         getString(data, "deviceName"),
 		Online:             getBool(data, "online"),
 		NetworkType:        getString(data, "networkType"),
+		InternetGateway:    getBool(data, "internetGateway"),
 	}
 	peer := *k.peer
 	k.mu.Unlock()
 
-	changed := previous.PublicIP == "" || peer.PublicIP != previous.PublicIP || peer.PublicPort != previous.PublicPort || peer.WireguardPublicKey != previous.WireguardPublicKey
+	changed := previous.PublicIP == "" || peer.PublicIP != previous.PublicIP || peer.PublicPort != previous.PublicPort || peer.WireguardPublicKey != previous.WireguardPublicKey || peer.InternetGateway != previous.InternetGateway
 	if changed {
 		fmt.Printf("[vpnengine] Firebase peer changed: %s:%d -> %s:%d (public key changed=%t)\n",
 			previous.PublicIP, previous.PublicPort, peer.PublicIP, peer.PublicPort,

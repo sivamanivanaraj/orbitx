@@ -11,6 +11,7 @@ type SignalingPeer struct {
 	UpdatedAt          int64  `json:"updatedAt"`
 	LastSeen           int64  `json:"lastSeen"`
 	ProtocolVersion    int    `json:"protocolVersion"`
+	InternetGateway    bool   `json:"internetGateway"`
 }
 
 func (p *SignalingPeer) ToMap() map[string]interface{} {
@@ -25,6 +26,7 @@ func (p *SignalingPeer) ToMap() map[string]interface{} {
 		"updatedAt":          p.UpdatedAt,
 		"lastSeen":           p.LastSeen,
 		"protocolVersion":    p.ProtocolVersion,
+		"internetGateway":    p.InternetGateway,
 		"hello":              "world",
 	}
 }

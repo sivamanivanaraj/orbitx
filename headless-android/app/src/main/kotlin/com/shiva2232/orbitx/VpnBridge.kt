@@ -9,7 +9,15 @@ object VpnBridge {
     external fun submitTunFd(fd: Int): Int
 
     @JvmStatic
-    external fun startEngine(pairingHash: String, role: String, presharedSecret: String): Int
+    external fun startEngine(
+        pairingHash: String,
+        role: String,
+        presharedSecret: String,
+        internetMode: Boolean,
+        internetGateway: Boolean,
+    ): Int
+    @JvmStatic
+    external fun setInternetGateway(enabled: Boolean): Int
 
     @JvmStatic
     external fun stopEngine(): Int

@@ -22,7 +22,7 @@ class VpnControlReceiver : BroadcastReceiver() {
                     finishWithError("pairingHash, role (server/client), and presharedSecret are required")
                     return
                 }
-                OrbitxConfigStore.saveVpn(context, pairingHash, role, secret)
+                OrbitxConfigStore.saveVpn(context, pairingHash, role, secret, false)
                 val activityIntent = Intent(context, VpnPermissionActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     .putExtra(HomeVpnService.EXTRA_PAIRING_HASH, pairingHash)
@@ -49,6 +49,17 @@ class VpnControlReceiver : BroadcastReceiver() {
                 setResultCode(Activity.RESULT_OK)
                 setResultData(status)
             }
+            ACTION_GATEWAY -> {
+                val enabled = intent.getBooleanExtra(HomeVpnService.EXTRA_INTERNET_GATEWAY, false)
+                val result = VpnBridge.setInternetGateway(enabled)
+                if (result != 0) {
+                    finishWithError("could not update gateway capability (code $result)")
+                    return
+                }
+                OrbitxConfigStore.saveGatewayCapability(context, enabled)
+                setResultCode(Activity.RESULT_OK)
+                setResultData("OK: Internet gateway capability updated.")
+            }
             else -> Log.w(TAG, "Ignoring unknown action ${intent.action}")
         }
     }
@@ -62,6 +73,7 @@ class VpnControlReceiver : BroadcastReceiver() {
         const val ACTION_START = "com.shiva2232.orbitx.headless.VPN_START"
         const val ACTION_STOP = "com.shiva2232.orbitx.headless.VPN_STOP"
         const val ACTION_STATUS = "com.shiva2232.orbitx.headless.VPN_STATUS"
+        const val ACTION_GATEWAY = "com.shiva2232.orbitx.headless.VPN_GATEWAY"
         const val TAG = "OrbitXHeadlessVpn"
     }
 }

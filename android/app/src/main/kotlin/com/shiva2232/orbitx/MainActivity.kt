@@ -393,6 +393,8 @@ class MainActivity : FlutterActivity() {
             putExtra("role", args?.get("role") as? String)
             putExtra("deviceName", args?.get("deviceName") as? String)
             putExtra("presharedSecret", args?.get("presharedSecret") as? String)
+            putExtra("internetMode", args?.get("internetMode") as? Boolean ?: false)
+            putExtra("internetGateway", false)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             startForegroundService(intent)

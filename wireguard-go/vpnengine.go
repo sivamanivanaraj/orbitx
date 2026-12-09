@@ -107,21 +107,29 @@ import (
 )
 
 var (
-	mu       sync.Mutex
-	engineMu sync.Mutex
-	tunFd    int
-	wgDevice *device.Device
-	cancelFn context.CancelFunc
-	status   = map[string]interface{}{
+	mu                sync.Mutex
+	engineMu          sync.Mutex
+	endpointPublishMu sync.Mutex
+	tunFd             int
+	wgDevice          *device.Device
+	cancelFn          context.CancelFunc
+	status            = map[string]interface{}{
 		"state": "DISCONNECTED",
 		"stage": "stopped",
 	}
-	firebaseDB   = "https://orbitx-os-default-rtdb.asia-southeast1.firebasedatabase.app"
-	stunBind     *conn.StdNetBind
-	stunAddr     *net.UDPAddr
-	stunServer   = "stun.l.google.com:19302"
-	peerUpdateCh = make(chan struct{}, 1)
-	forceStunCh  = make(chan struct{}, 1)
+	firebaseDB      = "https://orbitx-os-default-rtdb.asia-southeast1.firebasedatabase.app"
+	stunBind        *conn.StdNetBind
+	stunAddr        *net.UDPAddr
+	stunServer      = "stun.l.google.com:19302"
+	peerUpdateCh    = make(chan struct{}, 1)
+	forceStunCh     = make(chan struct{}, 1)
+	internetMode    bool
+	internetGateway bool
+	localRole       string
+	engineCtx       context.Context
+	enginePair      string
+	engineRole      string
+	enginePublicKey string
 
 	privateKey   [32]byte
 	publicKey    [32]byte
@@ -176,7 +184,7 @@ func Java_com_shiva2232_orbitx_VpnBridge_submitTunFd(env *C.JNIEnv, clazz C.jcla
 }
 
 //export Java_com_shiva2232_orbitx_VpnBridge_startEngine
-func Java_com_shiva2232_orbitx_VpnBridge_startEngine(env *C.JNIEnv, clazz C.jclass, cpair C.jstring, crole C.jstring, csecret C.jstring) C.jint {
+func Java_com_shiva2232_orbitx_VpnBridge_startEngine(env *C.JNIEnv, clazz C.jclass, cpair C.jstring, crole C.jstring, csecret C.jstring, cinternetMode C.jboolean, cinternetGateway C.jboolean) C.jint {
 	C.SaveJavaVMAndServiceClass(env)
 	p := C.GetStringUTFCharsC(env, cpair)
 	r := C.GetStringUTFCharsC(env, crole)
@@ -190,7 +198,12 @@ func Java_com_shiva2232_orbitx_VpnBridge_startEngine(env *C.JNIEnv, clazz C.jcla
 	C.ReleaseStringUTFCharsC(env, crole, r)
 	C.ReleaseStringUTFCharsC(env, csecret, s)
 
-	return StartEngine(C.CString(pair), C.CString(role), C.CString(secret))
+	return StartEngineWithOptions(C.CString(pair), C.CString(role), C.CString(secret), cinternetMode == C.JNI_TRUE, cinternetGateway == C.JNI_TRUE)
+}
+
+//export Java_com_shiva2232_orbitx_VpnBridge_setInternetGateway
+func Java_com_shiva2232_orbitx_VpnBridge_setInternetGateway(env *C.JNIEnv, clazz C.jclass, enabled C.jboolean) C.jint {
+	return SetInternetGateway(enabled == C.JNI_TRUE)
 }
 
 //export Java_com_shiva2232_orbitx_VpnBridge_stopEngine
@@ -207,6 +220,10 @@ func Java_com_shiva2232_orbitx_VpnBridge_getStatusJSON(env *C.JNIEnv, clazz C.jc
 
 //export StartEngine
 func StartEngine(cpair *C.char, crole *C.char, csecret *C.char) C.int {
+	return StartEngineWithOptions(cpair, crole, csecret, false, false)
+}
+
+func StartEngineWithOptions(cpair *C.char, crole *C.char, csecret *C.char, usePeerAsInternetGateway, advertiseInternetGateway bool) C.int {
 	engineMu.Lock()
 	defer engineMu.Unlock()
 
@@ -224,6 +241,9 @@ func StartEngine(cpair *C.char, crole *C.char, csecret *C.char) C.int {
 	}
 	deriveIdentity(pair, role, secret)
 	localPublicKey := base64.StdEncoding.EncodeToString(publicKey[:])
+	internetMode = usePeerAsInternetGateway
+	internetGateway = advertiseInternetGateway
+	localRole = normalizeRole(role)
 
 	mu.Lock()
 	if tunFd <= 0 {
@@ -236,6 +256,10 @@ func StartEngine(cpair *C.char, crole *C.char, csecret *C.char) C.int {
 	}
 	var ctx context.Context
 	ctx, cancelFn = context.WithCancel(context.Background())
+	engineCtx = ctx
+	enginePair = pair
+	engineRole = role
+	enginePublicKey = localPublicKey
 	mu.Unlock()
 
 	// Android's VpnService has already created and configured this TUN file
@@ -281,6 +305,10 @@ func StartEngine(cpair *C.char, crole *C.char, csecret *C.char) C.int {
 	status["restartRequested"] = false
 	status["peerEndpointReady"] = false
 	status["peerFeedConnected"] = false
+	status["internetMode"] = internetMode
+	status["internetGateway"] = internetGateway
+	status["peerInternetGateway"] = false
+	status["gatewayUnavailable"] = false
 	status["localEndpointState"] = "waiting"
 	status["stunState"] = "resolving"
 	delete(status, "peerIp")
@@ -336,7 +364,7 @@ func StartEngine(cpair *C.char, crole *C.char, csecret *C.char) C.int {
 				mu.Unlock()
 
 				if pip != "" && pport > 0 && pubKeyB64 != "" {
-					applyWireGuardConfig(wgDev, pip, pport, pubKeyB64)
+					applyWireGuardConfig(wgDev, pip, pport, pubKeyB64, internetMode, localRole)
 				}
 			}
 		}
@@ -345,7 +373,47 @@ func StartEngine(cpair *C.char, crole *C.char, csecret *C.char) C.int {
 	return 0
 }
 
-func applyWireGuardConfig(dev *device.Device, ip string, port int, pubKeyB64 string) {
+func SetInternetGateway(enabled bool) C.int {
+	engineMu.Lock()
+	defer engineMu.Unlock()
+	endpointPublishMu.Lock()
+	defer endpointPublishMu.Unlock()
+
+	mu.Lock()
+	if cancelFn == nil {
+		mu.Unlock()
+		return -1
+	}
+	internetGateway = enabled
+	status["internetGateway"] = enabled
+	ctx := engineCtx
+	pair := enginePair
+	role := engineRole
+	publicKey := enginePublicKey
+	ip, _ := status["publicIp"].(string)
+	port, _ := status["publicPort"].(int)
+	mu.Unlock()
+
+	if ip == "" || port <= 0 {
+		if enabled {
+			return -2
+		}
+		writeCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := patchPeerData(writeCtx, pair, role, map[string]interface{}{"internetGateway": false}); err != nil {
+			return -3
+		}
+		return 0
+	}
+	writeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if err := writeEndpointToFirebase(writeCtx, pair, role, ip, port, publicKey, enabled); err != nil {
+		return -3
+	}
+	return 0
+}
+
+func applyWireGuardConfig(dev *device.Device, ip string, port int, pubKeyB64 string, useInternetGateway bool, role string) {
 	pubKeyBytes, err := base64.StdEncoding.DecodeString(pubKeyB64)
 	if err != nil || len(pubKeyBytes) != 32 {
 		recordError("peer_key", fmt.Errorf("peer public key is not valid base64"), "")
@@ -356,8 +424,9 @@ func applyWireGuardConfig(dev *device.Device, ip string, port int, pubKeyB64 str
 	privKeyHex := hex.EncodeToString(privateKey[:])
 	pskHex := hex.EncodeToString(derivePresharedKey())
 
-	uapi := fmt.Sprintf("private_key=%s\nreplace_peers=true\npublic_key=%s\npreshared_key=%s\nendpoint=%s:%d\nreplace_allowed_ips=true\nallowed_ip=10.70.70.250/32\nallowed_ip=10.70.70.251/32\npersistent_keepalive_interval=15\n",
-		privKeyHex, pubKeyHex, pskHex, ip, port)
+	allowedIPs := peerAllowedIPs(useInternetGateway, role)
+	uapi := fmt.Sprintf("private_key=%s\nreplace_peers=true\npublic_key=%s\npreshared_key=%s\nendpoint=%s:%d\nreplace_allowed_ips=true\n%spersistent_keepalive_interval=15\n",
+		privKeyHex, pubKeyHex, pskHex, ip, port, allowedIPs)
 
 	if err := dev.IpcSet(uapi); err != nil {
 		recordError("peer_configure", err, "")
@@ -372,6 +441,16 @@ func applyWireGuardConfig(dev *device.Device, ip string, port int, pubKeyB64 str
 		})
 		log.Printf("[vpnengine] Applied peer configuration: %s:%d; waiting for handshake", ip, port)
 	}
+}
+
+func peerAllowedIPs(useInternetGateway bool, role string) string {
+	if useInternetGateway {
+		return "allowed_ip=0.0.0.0/0\n"
+	}
+	if normalizeRole(role) == "master" {
+		return "allowed_ip=10.70.70.251/32\n"
+	}
+	return "allowed_ip=10.70.70.250/32\n"
 }
 
 func monitorHandshake(ctx context.Context, dev *device.Device) {
@@ -406,10 +485,15 @@ func monitorHandshake(ctx context.Context, dev *device.Device) {
 		}
 		mu.Lock()
 		peerEndpointReady, _ := status["peerEndpointReady"].(bool)
+		gatewayUnavailable, _ := status["gatewayUnavailable"].(bool)
 		mu.Unlock()
 		stage := "waiting_for_peer"
 		if peerEndpointReady {
 			stage = "waiting_for_handshake"
+		}
+		if gatewayUnavailable {
+			state = "ERROR"
+			stage = "gateway_unavailable"
 		}
 		if state == "CONNECTED" {
 			stage = "connected"
@@ -448,7 +532,7 @@ func parseLastHandshake(uapi string) time.Time {
 	return time.Time{}
 }
 
-func writeEndpointToFirebase(ctx context.Context, hash, role, ip string, port int, peerPublicKey string) {
+func writeEndpointToFirebase(ctx context.Context, hash, role, ip string, port int, peerPublicKey string, advertiseInternetGateway bool) error {
 	url := fmt.Sprintf("%s/pairings/%s/%s.json", firebaseDB, hash, normalizeRole(role))
 	payload := map[string]interface{}{
 		"publicIp":           ip,
@@ -456,13 +540,14 @@ func writeEndpointToFirebase(ctx context.Context, hash, role, ip string, port in
 		"wireguardPublicKey": peerPublicKey,
 		"updatedAt":          time.Now().UnixMilli(),
 		"online":             true,
+		"internetGateway":    advertiseInternetGateway,
 	}
 	b, _ := json.Marshal(payload)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPut, url, bytes.NewReader(b))
 	if err != nil {
 		recordError("endpoint_publish", err, hash)
-		return
+		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
 
@@ -470,15 +555,39 @@ func writeEndpointToFirebase(ctx context.Context, hash, role, ip string, port in
 	resp, err := client.Do(req)
 	if err != nil {
 		recordError("endpoint_publish", err, hash)
-		return
+		return err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		recordError("endpoint_publish", fmt.Errorf("Firebase returned HTTP %s", resp.Status), hash)
-		return
+		err := fmt.Errorf("Firebase returned HTTP %s", resp.Status)
+		recordError("endpoint_publish", err, hash)
+		return err
 	}
 	updateStatus(map[string]interface{}{"localEndpointState": "published", "lastError": ""})
 	log.Printf("[vpnengine] Firebase Updated for %s: %s:%d", role, ip, port)
+	return nil
+}
+
+func patchPeerData(ctx context.Context, hash, role string, values map[string]interface{}) error {
+	url := fmt.Sprintf("%s/pairings/%s/%s.json", firebaseDB, hash, normalizeRole(role))
+	body, err := json.Marshal(values)
+	if err != nil {
+		return fmt.Errorf("encode Firebase peer update: %w", err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPatch, url, bytes.NewReader(body))
+	if err != nil {
+		return fmt.Errorf("create Firebase peer update: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := protectedHTTPClient(10 * time.Second).Do(req)
+	if err != nil {
+		return fmt.Errorf("send Firebase peer update: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		return fmt.Errorf("Firebase returned HTTP %s while updating peer status", resp.Status)
+	}
+	return nil
 }
 
 func listenPeerEndpoint(ctx context.Context, hash, peerRole string) {
@@ -561,6 +670,23 @@ func listenPeerEndpoint(ctx context.Context, hash, peerRole string) {
 				ip, _ := target["publicIp"].(string)
 				port, _ := target["publicPort"].(float64)
 				pubKey, _ := target["wireguardPublicKey"].(string)
+				peerCanGateway, _ := target["internetGateway"].(bool)
+				mu.Lock()
+				oldGateway, _ := status["peerInternetGateway"].(bool)
+				status["peerInternetGateway"] = peerCanGateway
+				gatewayUnavailable := internetMode && !peerCanGateway
+				status["gatewayUnavailable"] = gatewayUnavailable
+				if gatewayUnavailable {
+					status["state"] = "ERROR"
+					status["stage"] = "gateway_unavailable"
+					status["lastError"] = "The paired peer does not provide internet gateway forwarding"
+				}
+				mu.Unlock()
+				peerCapabilityChanged := oldGateway != peerCanGateway
+				if gatewayUnavailable {
+					log.Printf("[vpnengine] Internet mode requested, but the paired peer is not an internet gateway")
+					continue
+				}
 
 				if pubKey != "" && ip != "" && ip != "0.0.0.0" && port > 0 {
 					mu.Lock()
@@ -572,9 +698,12 @@ func listenPeerEndpoint(ctx context.Context, hash, peerRole string) {
 					status["peerPublicKey"] = pubKey
 					status["peerEndpointReady"] = true
 					status["stage"] = "peer_endpoint_received"
+					if peerCapabilityChanged {
+						status["state"] = "CONNECTING"
+					}
 					status["lastError"] = ""
 					mu.Unlock()
-					if oldIP != ip || oldPort != int(port) || oldKey != pubKey {
+					if oldIP != ip || oldPort != int(port) || oldKey != pubKey || peerCapabilityChanged {
 						log.Printf("[vpnengine] Peer endpoint changed: %s:%d", ip, int(port))
 						select {
 						case peerUpdateCh <- struct{}{}:
@@ -667,7 +796,12 @@ func updateLocalEndpoint(ctx context.Context, hash, role, ip string, port int, p
 		go func() {
 			writeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 			defer cancel()
-			writeEndpointToFirebase(writeCtx, hash, role, ip, port, peerPublicKey)
+			endpointPublishMu.Lock()
+			defer endpointPublishMu.Unlock()
+			mu.Lock()
+			advertiseInternetGateway := internetGateway
+			mu.Unlock()
+			_ = writeEndpointToFirebase(writeCtx, hash, role, ip, port, peerPublicKey, advertiseInternetGateway)
 		}()
 	}
 }
@@ -766,7 +900,26 @@ func StopEngine() C.int {
 	mu.Lock()
 	cancel := cancelFn
 	dev := wgDevice
+	pair := enginePair
+	role := engineRole
+	mu.Unlock()
+	if pair != "" && role != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		if err := patchPeerData(ctx, pair, role, map[string]interface{}{
+			"online":          false,
+			"internetGateway": false,
+		}); err != nil {
+			log.Printf("[vpnengine] Failed to publish offline state: %v", err)
+		}
+		cancel()
+	}
+
+	mu.Lock()
 	cancelFn = nil
+	engineCtx = nil
+	enginePair = ""
+	engineRole = ""
+	enginePublicKey = ""
 	wgDevice = nil
 	tunFd = 0
 	stunBind = nil
