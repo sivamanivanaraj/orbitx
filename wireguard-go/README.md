@@ -12,6 +12,84 @@ source ./orbitx.config.sh
 sudo -E ./orbitx -m server
 ```
 
+### Internet monitor and automatic restart
+
+`orbitx-monitor` checks internet reachability and manages the OrbitX CLI
+process. It starts OrbitX after a successful probe, stops it after two
+consecutive failed checks, and starts it again when a probe succeeds. By
+default it concurrently requests HTTP connectivity-check URLs from Google and
+Cloudflare and requires an HTTP 204 response from any one. Literal-IP TCP
+and dual-stack Google/Cloudflare TCP fallbacks are included for networks where
+those checks or IPv4 are unavailable.
+
+On Linux, build both executables with `bash build.orbitx.sh`. The monitor
+sources `orbitx.config.sh` (and, if present, `orbitx.local.config.sh`) before
+launching OrbitX with `sudo -E`. Run it with the VPN mode after `--`:
+
+```bash
+./orbitx-monitor -binary ./orbitx -- -m server
+```
+
+The monitor runs in the foreground so a service manager can keep it alive.
+The host user must be allowed to run `sudo -E ./orbitx` without an interactive
+password prompt. Configure the monitor as a system service (for example,
+systemd) to start it at boot.
+Use `-interval`, `-timeout`, `-failure-threshold`, and `-probes` to adjust
+checks; `-probes` accepts comma-separated HTTP/HTTPS URLs or TCP `host:port`
+endpoints.
+
+For a rooted Android 4.4 ARMv7 device, run
+`.\build.android-cli.ps1` from PowerShell. It creates `orbitx-armv7` and a
+pure-Go Linux ARMv7 `orbitx-monitor-armv7` in `..\build\android-cli`. Copy both
+and the OrbitX config files to the device:
+
+```powershell
+adb push ..\build\android-cli\orbitx-armv7 /data/local/tmp/orbitx-armv7
+adb push ..\build\android-cli\orbitx-monitor-armv7 /data/local/tmp/orbitx-monitor-armv7
+adb push .\orbitx.config.sh /data/local/tmp/orbitx.adb.config.sh
+adb push .\orbitx.local.config.sh /data/local/tmp/orbitx.adb.local.config.sh
+```
+
+Then run the monitor as root with the CLI arguments:
+
+```sh
+su
+cd /data/local/tmp
+chmod 755 orbitx-armv7 orbitx-monitor-armv7
+nohup ./orbitx-monitor-armv7 \
+  -binary ./orbitx-armv7 \
+  -config ./orbitx.adb.config.sh \
+  -local-config ./orbitx.adb.local.config.sh \
+  -sudo-command "" \
+  -- -m server \
+  >>/data/local/tmp/orbitx-monitor.log 2>&1 </dev/null &
+```
+
+Keep the monitor running (or arrange for your rooted device's boot mechanism
+to launch it after networking is initialized). The Android CLI requires root
+and `/dev/net/tun`; the supervisor does not replace those requirements. The
+headless APK's `VpnService` is a separate implementation and is not controlled
+by this CLI monitor.
+
+On the UFI Android 4.4.4 dongle, `orbitx-monitor-init.sh` runs the monitor in a
+root service loop and retries it five seconds after it exits. The monitor
+itself sources both config files before launching OrbitX; `-sudo-command ""`
+avoids requiring `sudo` because Android's boot hook runs as root. To install
+the helper, place the binaries, `orbitx-run.sh`, config files, and init script in
+`/data/local/orbitx` with root ownership. `orbitx-run.sh` sets the data
+directory after the config files are sourced, keeping runtime state in
+`/data/local/orbitx/.orbitx` regardless of config overrides and avoiding
+writable system storage.
+Keep the directory mode `700`, the executables mode `755`, and the config
+files mode `600`; `/data/local/tmp` is writable by the ADB shell user and
+should not hold root-executed files.
+
+As root, back up `/system/etc/install-recovery.sh`, remount `/system` read-write,
+append a background launch of `/data/local/orbitx/orbitx-monitor-init.sh` to
+that existing hook, then remount `/system` read-only. Preserve the existing
+hook contents; it may already start other boot services. The init hook is a
+firmware-specific boot mechanism and should be verified after reboot.
+
 `server` mode enables IPv4 forwarding and narrowly scoped NAT by default so
 the paired client can use the server as an Internet gateway. The host needs
 root privileges, an IPv4 uplink, and a supported firewall tool. OrbitX tries

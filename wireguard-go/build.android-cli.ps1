@@ -31,7 +31,14 @@ try {
         throw "Android ARMv7 CLI build failed (exit code $LASTEXITCODE)"
     }
 
-    Write-Host "Android ARMv7 CLI written to $OutputDirectory"
+    $env:GOOS = "linux"
+    $env:CGO_ENABLED = "0"
+    go build -trimpath -o (Join-Path $OutputDirectory "orbitx-monitor-armv7") .\cmd\orbitx-monitor
+    if ($LASTEXITCODE -ne 0) {
+        throw "Android ARMv7 internet monitor build failed (exit code $LASTEXITCODE)"
+    }
+
+    Write-Host "Android ARMv7 CLI and internet monitor written to $OutputDirectory"
 }
 finally {
     Pop-Location

@@ -3,4 +3,5 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 GOOS=linux GOARCH="${GOARCH:-amd64}" CGO_ENABLED=0 go build -trimpath -o orbitx ./cmd/orbitx
-echo "Built ./orbitx"
+GOOS=linux GOARCH="${GOARCH:-amd64}" CGO_ENABLED=0 go build -trimpath -o orbitx-monitor ./cmd/orbitx-monitor
+echo "Built ./orbitx and ./orbitx-monitor"
