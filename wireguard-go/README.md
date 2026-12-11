@@ -72,8 +72,10 @@ headless APK's `VpnService` is a separate implementation and is not controlled
 by this CLI monitor.
 
 On the UFI Android 4.4.4 dongle, `orbitx-monitor-init.sh` runs the monitor in a
-root service loop and retries it five seconds after it exits. The monitor
-itself sources both config files before launching OrbitX; `-sudo-command ""`
+root service loop and retries it five seconds after it exits. It truncates
+`orbitx-monitor.log` on startup, suppresses other output, and keeps only
+`command run success` when OrbitX starts. The monitor itself sources both
+config files before launching OrbitX; `-sudo-command ""`
 avoids requiring `sudo` because Android's boot hook runs as root. To install
 the helper, place the binaries, `orbitx-run.sh`, config files, and init script in
 `/data/local/orbitx` with root ownership. `orbitx-run.sh` sets the data
