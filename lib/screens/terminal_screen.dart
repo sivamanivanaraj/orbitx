@@ -25,9 +25,7 @@ class Xterm extends StatefulWidget {
 }
 
 class _XtermState extends State<Xterm> {
-  final terminal = Terminal(
-    maxLines: 10000,
-  );
+  final terminal = Terminal(maxLines: 10000);
 
   final terminalController = TerminalController();
 
@@ -37,11 +35,9 @@ class _XtermState extends State<Xterm> {
   void initState() {
     super.initState();
 
-    WidgetsBinding.instance.endOfFrame.then(
-      (_) {
-        if (mounted) _startPty();
-      },
-    );
+    WidgetsBinding.instance.endOfFrame.then((_) {
+      if (mounted) _startPty();
+    });
   }
 
   void _startPty() {
@@ -49,6 +45,8 @@ class _XtermState extends State<Xterm> {
       shell,
       columns: terminal.viewWidth,
       rows: terminal.viewHeight,
+      environment: Platform.environment,
+      workingDirectory: Platform.environment['HOME'],
     );
 
     pty.output
@@ -79,6 +77,32 @@ class _XtermState extends State<Xterm> {
           controller: terminalController,
           autofocus: true,
           backgroundOpacity: 0.7,
+          textStyle: const TerminalStyle(fontFamily: 'monospace', fontSize: 14),
+          theme: TerminalTheme(
+            cursor: const Color(0xFF00F5FF),
+            selection: const Color(0x8000F5FF),
+            foreground: const Color(0xFFE6FFFF),
+            background: const Color(0xFF050A14),
+            black: const Color(0xFF07111F),
+            white: const Color(0xFFE6FFFF),
+            red: const Color(0xFFFF2A6D),
+            green: const Color(0xFF00FF9C),
+            yellow: const Color(0xFFFFF500),
+            blue: const Color(0xFF00A8FF),
+            magenta: const Color(0xFFFF00FF),
+            cyan: const Color(0xFF00F5FF),
+            brightBlack: const Color(0xFF23344D),
+            brightRed: const Color(0xFFFF5C8A),
+            brightGreen: const Color(0xFF44FFB1),
+            brightYellow: const Color(0xFFFFF878),
+            brightBlue: const Color(0xFF66C7FF),
+            brightMagenta: const Color(0xFFFF66FF),
+            brightCyan: const Color(0xFF66FAFF),
+            brightWhite: const Color(0xFFF5FFFF),
+            searchHitBackground: const Color(0xFFFF00FF),
+            searchHitBackgroundCurrent: const Color(0xFFFFF500),
+            searchHitForeground: const Color(0xFF050A14),
+          ),
           onSecondaryTapDown: (details, offset) async {
             final selection = terminalController.selection;
             if (selection != null) {

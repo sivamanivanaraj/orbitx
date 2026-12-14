@@ -63,19 +63,20 @@ class _InstalledAppsScreenState extends State<InstalledAppsScreen> {
     await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(app.name),
-        content: Text('Package: ${app.packageName}'),
+        title: Text(app.name, style: const TextStyle(color: Color.fromRGBO(0, 255, 65, 1))),
+        backgroundColor: const Color.fromRGBO(13, 26, 16, 1),
+        content: Text('Package: ${app.packageName}', style: const TextStyle(color: Color.fromRGBO(0, 255, 65, 1))),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Close'),
+            child: const Text('Close', style: const TextStyle(color: Color.fromRGBO(0, 255, 65, 1))),
           ),
           TextButton(
             onPressed: () {
               InstalledAppsService.uninstall(app.packageName);
               Navigator.pop(context);
             },
-            child: const Text('Uninstall'),
+            child: const Text('Uninstall', style: const TextStyle(color: Color.fromRGBO(0, 255, 65, 1))),
           ),
         ],
       ),
@@ -85,12 +86,12 @@ class _InstalledAppsScreenState extends State<InstalledAppsScreen> {
   @override
   Widget build(BuildContext context) {
     return Container(
-      color: Colors.green,
+      color: const Color.fromRGBO(5, 8, 5, 0.95),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.end,
         children: [
           Container(
-            color: const Color.fromRGBO(0, 128, 128, 0.5),
+            color: const Color.fromRGBO(5, 8, 5, 0.95),
             padding: const EdgeInsets.all(5),
             child: TextField(
               onChanged: _filterApps,
@@ -106,7 +107,7 @@ class _InstalledAppsScreenState extends State<InstalledAppsScreen> {
                     itemBuilder: (context, index) {
                       final app = _filteredApps[index].app;
                       return Material(
-                        color: const Color.fromRGBO(26, 26, 26, 0.5),
+                        color: const Color.fromRGBO(5, 8, 5, 0.95),
                         child: ListTile(
                           key: ValueKey(app.packageName),
                           onTap: () =>
@@ -115,10 +116,10 @@ class _InstalledAppsScreenState extends State<InstalledAppsScreen> {
                           leading: InstalledAppIcon(
                             packageName: app.packageName,
                           ),
-                          subtitle: Text(app.packageName),
-                          title: Text(app.name),
-                          trailing: Text(app.versionName),
-                          tileColor: const Color.fromARGB(122, 167, 167, 167),
+                          subtitle: Text(app.packageName, style: const TextStyle(color: Color.fromRGBO(0, 255, 65, 1))),
+                          title: Text(app.name, style: const TextStyle(color: Color.fromRGBO(0, 255, 65, 1))),
+                          trailing: Text(app.versionName, style: const TextStyle(color: Color.fromRGBO(0, 255, 65, 1))),
+                          tileColor: const Color.fromRGBO(5, 8, 5, 1),
                           hoverColor: const Color.fromARGB(134, 35, 53, 88),
                           titleAlignment: ListTileTitleAlignment.center,
                           style: ListTileStyle.list,

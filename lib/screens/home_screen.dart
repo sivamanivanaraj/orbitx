@@ -9,6 +9,7 @@ import 'package:orbitx/models/input_item.dart';
 import 'package:orbitx/models/proxies_model.dart';
 import 'package:orbitx/screens/installed_apps_screen.dart';
 import 'package:orbitx/screens/settings_screen.dart';
+import 'package:orbitx/screens/terminal_screen.dart';
 import 'package:orbitx/screens/webview.page.dart';
 import 'package:orbitx/services/action_service.dart';
 import 'package:orbitx/services/device_lock_service.dart';
@@ -69,6 +70,7 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
               controller: pageController,
               children: [
                 const InstalledAppsScreen(),
+                Xterm(),
                 WebView(),
                 // Container(color: Colors.black, child: ScriptPage()),
                 // WeatherScreen(),
@@ -835,9 +837,10 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
             showLay = !showLay;
           });
         },
+        backgroundColor: Color.fromRGBO(13, 26, 16, 1),
         mini: true,
-        tooltip: 'VPN Status',
-        child: const Icon(Icons.tune),
+        tooltip: 'Activate VPN',
+        child: const Icon(Icons.tune, color: Color.fromRGBO(0, 255, 65, 1),),
       ),
     );
   }
