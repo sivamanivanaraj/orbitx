@@ -2,8 +2,8 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:installed_apps/installed_apps.dart';
 import 'package:orbitx/dto/packet_dto.dart';
+import 'package:orbitx/services/installed_apps_service.dart';
 import 'package:orbitx/services/socket_service.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 
@@ -18,11 +18,11 @@ class ActionService {
         if (running) {
           return true;
         } else {
-          await InstalledApps.startApp("com.termux").then(
+          await InstalledAppsService.launch("com.termux").then(
             (value) => {
               Timer(const Duration(seconds: 1000), () {
                 service.connect('127.0.0.1', 54321);
-                InstalledApps.startApp('com.shiva2232.orbitx');
+                InstalledAppsService.launch('com.shiva2232.orbitx');
               }),
             },
           );
@@ -30,12 +30,12 @@ class ActionService {
         return true;
       } else {
         debugPrint("Starting Termux\n\n\n");
-        InstalledApps.startApp(parts[0]);
+        InstalledAppsService.launch(parts[0]);
       }
     },
     "run": (List<String> parts) {
       debugPrint("Starting ${parts[0]}\n\n\n");
-      InstalledApps.startApp(parts[0]);
+      InstalledAppsService.launch(parts[0]);
       return Future.value(true);
     },
     "say": (List<String> parts) async {

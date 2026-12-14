@@ -28,7 +28,6 @@ import kotlin.concurrent.thread
 import kotlinx.coroutines.cancel
 import android.view.WindowManager
 
-import com.shiva2232.orbitx.PowerPresentWebViewFactory
 import io.flutter.plugin.common.EventChannel
 
 class MainActivity : FlutterActivity() {
@@ -42,6 +41,7 @@ class MainActivity : FlutterActivity() {
     private val logcatHandler = Handler(Looper.getMainLooper())
     private var deviceLockEventSink: EventChannel.EventSink? = null
     private var deviceLockReceiver: BroadcastReceiver? = null
+    private var installedAppsBridge: InstalledAppsBridge? = null
 
     private val tunReadyReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -143,10 +143,9 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        flutterEngine.platformViewsController.registry.registerViewFactory(
-            "power_present_webview",
-            PowerPresentWebViewFactory(flutterEngine.dartExecutor.binaryMessenger),
-        )
+        installedAppsBridge = InstalledAppsBridge(this).also {
+            it.attachTo(flutterEngine.dartExecutor.binaryMessenger)
+        }
         methodChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, LOG_CHANNEL)
             .setStreamHandler(
@@ -255,6 +254,8 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         deviceLockEventSink = null
         unregisterDeviceLockReceiver()
+        installedAppsBridge?.dispose()
+        installedAppsBridge = null
         super.onDestroy()
         stopLogcatCapture()
         scope.cancel()

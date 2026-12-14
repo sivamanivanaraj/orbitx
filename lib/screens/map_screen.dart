@@ -3,8 +3,8 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_osm_plugin/flutter_osm_plugin.dart';
-import 'package:mobile_scanner/mobile_scanner.dart' as ms;
 import 'package:orbitx/helper/location_group.dart' as lg;
+import 'package:orbitx/screens/qr_code_scanner_screen.dart';
 import 'package:orbitx/services/location_service.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:uuid/uuid.dart';
@@ -25,7 +25,6 @@ class _MapViewState extends State<MapView> {
     ),
   );
   bool simulate = false;
-  
 
   late lg.EventTrackingService eventTrackingService;
   final TextEditingController _nameController = TextEditingController();
@@ -101,11 +100,17 @@ class _MapViewState extends State<MapView> {
                       color: Colors.black87,
                       children: const [
                         Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 20,
+                            vertical: 12,
+                          ),
                           child: Text('Host'),
                         ),
                         Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 20,
+                            vertical: 12,
+                          ),
                           child: Text('Join'),
                         ),
                       ],
@@ -133,13 +138,18 @@ class _MapViewState extends State<MapView> {
                                   decoration: BoxDecoration(
                                     color: Colors.white,
                                     borderRadius: BorderRadius.circular(8),
-                                    border: Border.all(color: Colors.grey.shade300),
+                                    border: Border.all(
+                                      color: Colors.grey.shade300,
+                                    ),
                                   ),
                                   alignment: Alignment.center,
                                   child: Text(
                                     _hostEventId!,
                                     textAlign: TextAlign.center,
-                                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                                    style: const TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                    ),
                                   ),
                                 ),
                                 const SizedBox(height: 12),
@@ -175,12 +185,13 @@ class _MapViewState extends State<MapView> {
                         style: ElevatedButton.styleFrom(
                           minimumSize: const Size.fromHeight(48),
                         ),
-                          onPressed: () async {
-                          final scanned = await Navigator.of(context).push<String>(
-                            MaterialPageRoute(
-                              builder: (_) => const _QRCodeScannerPage(),
-                            ),
-                          );
+                        onPressed: () async {
+                          final scanned = await Navigator.of(context)
+                              .push<String>(
+                                MaterialPageRoute(
+                                  builder: (_) => const QrCodeScannerScreen(),
+                                ),
+                              );
                           if (scanned != null && scanned.isNotEmpty) {
                             setState(() {
                               _eventIdController.text = scanned;
@@ -201,7 +212,10 @@ class _MapViewState extends State<MapView> {
                                 icon: const Icon(Icons.refresh),
                                 onPressed: () {
                                   setState(() {
-                                    _hostEventId = const Uuid().v4().replaceAll('-', '');
+                                    _hostEventId = const Uuid().v4().replaceAll(
+                                      '-',
+                                      '',
+                                    );
                                     _eventIdController.text = _hostEventId!;
                                   });
                                 },
@@ -289,9 +303,15 @@ class _MapViewState extends State<MapView> {
     await _joinEventInternal(eventId: eventId, userName: name);
   }
 
-  Future<void> _joinEventInternal({required String eventId, required String userName}) async {
+  Future<void> _joinEventInternal({
+    required String eventId,
+    required String userName,
+  }) async {
     try {
-      await eventTrackingService.joinEvent(eventId: eventId, userName: userName);
+      await eventTrackingService.joinEvent(
+        eventId: eventId,
+        userName: userName,
+      );
       setState(() {
         _isJoined = true;
         _isHostMode = _hostEventId == eventId;
@@ -306,7 +326,9 @@ class _MapViewState extends State<MapView> {
 
   void _subscribeConnectedUsers() {
     _connectedUsersSubscription?.cancel();
-    _connectedUsersSubscription = eventTrackingService.usersStream.listen((users) {
+    _connectedUsersSubscription = eventTrackingService.usersStream.listen((
+      users,
+    ) {
       if (!mounted) return;
       final casted = (users).cast<lg.UserLocation>();
       setState(() {
@@ -325,16 +347,15 @@ class _MapViewState extends State<MapView> {
     _remoteMarkers.clear();
 
     for (final user in users) {
-      final remotePoint = GeoPoint(latitude: user.latitude, longitude: user.longitude);
+      final remotePoint = GeoPoint(
+        latitude: user.latitude,
+        longitude: user.longitude,
+      );
       try {
         await controller.addMarker(
           remotePoint,
           markerIcon: MarkerIcon(
-            icon: Icon(
-              Icons.location_pin,
-              color: Colors.blueAccent,
-              size: 48,
-            ),
+            icon: Icon(Icons.location_pin, color: Colors.blueAccent, size: 48),
           ),
         );
         _remoteMarkers[user.name] = remotePoint;
@@ -346,9 +367,9 @@ class _MapViewState extends State<MapView> {
 
   void _showSnackbar(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -390,39 +411,39 @@ class _MapViewState extends State<MapView> {
         locationService.fakespeed = Random().nextDouble() * 100;
       }
       locationService.startLocationUpdates();
-      locationService.locationStreamController.stream.listen(
-        (accelerationData) async {
-          debugPrint(
-            "Received location update: ${accelerationData.point.latitude}, ${accelerationData.point.longitude}, Speed: ${accelerationData.speed}, Acceleration: ${accelerationData.acceleration}",
-          );
-          controller.setZoom(
-            zoomLevel: accelerationData.zoomOveride != -1
-                ? 17 - accelerationData.zoomOveride
-                : 2 + locationService.zoomForSpeed(accelerationData.speed),
-          );
-          await controller.moveTo(
-            GeoPoint(
+      locationService.locationStreamController.stream.listen((
+        accelerationData,
+      ) async {
+        debugPrint(
+          "Received location update: ${accelerationData.point.latitude}, ${accelerationData.point.longitude}, Speed: ${accelerationData.speed}, Acceleration: ${accelerationData.acceleration}",
+        );
+        controller.setZoom(
+          zoomLevel: accelerationData.zoomOveride != -1
+              ? 17 - accelerationData.zoomOveride
+              : 2 + locationService.zoomForSpeed(accelerationData.speed),
+        );
+        await controller.moveTo(
+          GeoPoint(
+            latitude: accelerationData.point.latitude,
+            longitude: accelerationData.point.longitude,
+          ),
+          animate: true,
+        );
+
+        if (_isJoined) {
+          try {
+            await eventTrackingService.updateLocation(
               latitude: accelerationData.point.latitude,
               longitude: accelerationData.point.longitude,
-            ),
-            animate: true,
-          );
-
-          if (_isJoined) {
-            try {
-              await eventTrackingService.updateLocation(
-                latitude: accelerationData.point.latitude,
-                longitude: accelerationData.point.longitude,
-                altitude: accelerationData.altitude,
-                speed: accelerationData.speed,
-                acceleration: accelerationData.acceleration,
-              );
-            } catch (_) {
-              // Ignore publish failures so live tracking continues.
-            }
+              altitude: accelerationData.altitude,
+              speed: accelerationData.speed,
+              acceleration: accelerationData.acceleration,
+            );
+          } catch (_) {
+            // Ignore publish failures so live tracking continues.
           }
-        },
-      );
+        }
+      });
       if (simulate) {
         Timer.periodic(Duration(seconds: 5), (timer) {
           locationService.fakespeed = Random().nextDouble() * 1;
@@ -436,7 +457,10 @@ class _MapViewState extends State<MapView> {
 
   void _focusOnUser(lg.UserLocation user) {
     try {
-      final point = GeoPoint(latitude: user.latitude, longitude: user.longitude);
+      final point = GeoPoint(
+        latitude: user.latitude,
+        longitude: user.longitude,
+      );
       controller.setZoom(zoomLevel: 16);
       controller.moveTo(point, animate: true);
     } catch (_) {}
@@ -450,8 +474,16 @@ class _MapViewState extends State<MapView> {
           OSMFlutter(
             controller: controller,
             osmOption: OSMOption(
-              userTrackingOption: UserTrackingOption(enableTracking: true, unFollowUser: false),
-              zoomOption: ZoomOption(initZoom: 12, minZoomLevel: 2, maxZoomLevel: 18, stepZoom: 1.0),
+              userTrackingOption: UserTrackingOption(
+                enableTracking: true,
+                unFollowUser: false,
+              ),
+              zoomOption: ZoomOption(
+                initZoom: 12,
+                minZoomLevel: 2,
+                maxZoomLevel: 18,
+                stepZoom: 1.0,
+              ),
               showDefaultInfoWindow: false,
             ),
           ),
@@ -464,29 +496,49 @@ class _MapViewState extends State<MapView> {
               children: [
                 Card(
                   elevation: 4,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                   child: InkWell(
                     onTap: () => _showHostJoinBottomSheet(),
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
                       child: Row(
-                        children: const [Icon(Icons.qr_code), SizedBox(width: 8), Text('Generate QR code')],
+                        children: const [
+                          Icon(Icons.qr_code),
+                          SizedBox(width: 8),
+                          Text('Generate QR code'),
+                        ],
                       ),
                     ),
                   ),
                 ),
                 Card(
                   elevation: 4,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                   child: InkWell(
                     onTap: () async {
                       setState(() => simulate = !simulate);
-                      _showSnackbar(simulate ? 'Simulation ON' : 'Simulation OFF');
+                      _showSnackbar(
+                        simulate ? 'Simulation ON' : 'Simulation OFF',
+                      );
                     },
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
                       child: Row(
-                        children: [Icon(simulate ? Icons.speed : Icons.gps_fixed), const SizedBox(width: 8), Text(simulate ? 'Simulate' : 'Live')],
+                        children: [
+                          Icon(simulate ? Icons.speed : Icons.gps_fixed),
+                          const SizedBox(width: 8),
+                          Text(simulate ? 'Simulate' : 'Live'),
+                        ],
                       ),
                     ),
                   ),
@@ -524,54 +576,6 @@ class _MapViewState extends State<MapView> {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _QRCodeScannerPage extends StatefulWidget {
-  const _QRCodeScannerPage({Key? key}) : super(key: key);
-
-  @override
-  State<_QRCodeScannerPage> createState() => _QRCodeScannerPageState();
-}
-
-class _QRCodeScannerPageState extends State<_QRCodeScannerPage> {
-  final ms.MobileScannerController _scannerController = ms.MobileScannerController();
-  bool _isProcessing = false;
-
-  @override
-  void dispose() {
-    _scannerController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Scan QR Code'),
-        actions: [
-          IconButton(
-            icon: Icon(_scannerController.torchEnabled ? Icons.flash_on : Icons.flash_off),
-            onPressed: () => _scannerController.toggleTorch(),
-          ),
-        ],
-      ),
-      body: ms.MobileScanner(
-        controller: _scannerController,
-        onDetect: (capture) {
-          if (_isProcessing) return;
-          final barcode = capture.barcodes.firstWhere(
-            (barcode) => barcode.rawValue != null,
-            orElse: () => ms.Barcode(rawValue: null),
-          );
-          final rawValue = barcode.rawValue;
-          if (rawValue == null) return;
-
-          _isProcessing = true;
-          Navigator.of(context).pop(rawValue);
-        },
       ),
     );
   }

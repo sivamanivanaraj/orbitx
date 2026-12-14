@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:installed_apps/app_info.dart';
+import 'package:orbitx/models/installed_app.dart';
+import 'package:orbitx/widgets/installed_app_icon.dart';
 
-class AppShortcutTile extends StatefulWidget {
+class AppShortcutTile extends StatelessWidget {
   const AppShortcutTile({
     super.key,
     required this.app,
@@ -9,20 +10,13 @@ class AppShortcutTile extends StatefulWidget {
     required this.onLongPress,
   });
 
-  final AppInfo app;
+  final InstalledApp app;
   final VoidCallback onPressed;
   final VoidCallback onLongPress;
-  @override
-  State<AppShortcutTile> createState() => _AppShortcutTileState();
-}
 
-class _AppShortcutTileState extends State<AppShortcutTile> {
-  
-  final GlobalKey _appItemKeys=GlobalKey();
   @override
   Widget build(BuildContext context) {
     return Column(
-      key: _appItemKeys,
       mainAxisSize: MainAxisSize.min,
       children: [
         ElevatedButton.icon(
@@ -35,18 +29,13 @@ class _AppShortcutTileState extends State<AppShortcutTile> {
               borderRadius: BorderRadius.circular(10),
             ),
           ),
-          icon: Image.memory(
-            widget.app.icon!,
-            fit: BoxFit.contain,
-            width: 32,
-            height: 32,
-          ),
+          icon: InstalledAppIcon(packageName: app.packageName, size: 32),
           label: const Text(''),
-          onPressed: widget.onPressed,
-          onLongPress: widget.onLongPress,
+          onPressed: onPressed,
+          onLongPress: onLongPress,
         ),
         Text(
-          widget.app.name,
+          app.name,
           style: const TextStyle(
             fontSize: 10,
             color: Colors.white,
