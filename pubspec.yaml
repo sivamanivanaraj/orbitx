@@ -58,6 +58,7 @@ dependencies:
   webview_flutter: ^4.14.1
   #  wireguard_flutter_plus: ^1.0.7
   device_info_plus: ^11.5.0
+  three_js: ^0.3.0
 
 dev_dependencies:
   flutter_test:

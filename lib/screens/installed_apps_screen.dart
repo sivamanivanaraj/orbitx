@@ -63,20 +63,32 @@ class _InstalledAppsScreenState extends State<InstalledAppsScreen> {
     await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(app.name, style: const TextStyle(color: Color.fromRGBO(0, 255, 65, 1))),
+        title: Text(
+          app.name,
+          style: const TextStyle(color: Color.fromRGBO(0, 255, 65, 1)),
+        ),
         backgroundColor: const Color.fromRGBO(13, 26, 16, 1),
-        content: Text('Package: ${app.packageName}', style: const TextStyle(color: Color.fromRGBO(0, 255, 65, 1))),
+        content: Text(
+          'Package: ${app.packageName}',
+          style: const TextStyle(color: Color.fromRGBO(0, 255, 65, 1)),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Close', style: const TextStyle(color: Color.fromRGBO(0, 255, 65, 1))),
+            child: const Text(
+              'Close',
+              style: const TextStyle(color: Color.fromRGBO(0, 255, 65, 1)),
+            ),
           ),
           TextButton(
             onPressed: () {
               InstalledAppsService.uninstall(app.packageName);
               Navigator.pop(context);
             },
-            child: const Text('Uninstall', style: const TextStyle(color: Color.fromRGBO(0, 255, 65, 1))),
+            child: const Text(
+              'Uninstall',
+              style: const TextStyle(color: Color.fromRGBO(0, 255, 65, 1)),
+            ),
           ),
         ],
       ),
@@ -90,12 +102,38 @@ class _InstalledAppsScreenState extends State<InstalledAppsScreen> {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.end,
         children: [
+          Padding(
+            padding: EdgeInsetsGeometry.only(
+              top: MediaQuery.paddingOf(context).top,
+            ),
+          ),
           Container(
             color: const Color.fromRGBO(5, 8, 5, 0.95),
             padding: const EdgeInsets.all(5),
             child: TextField(
               onChanged: _filterApps,
-              decoration: const InputDecoration(hintText: 'Search apps'),
+              style: const TextStyle(
+                color: Color.fromRGBO(0, 255, 65, 1),
+              ), // Optional: makes typed text green too
+              cursorColor: const Color.fromRGBO(
+                0,
+                255,
+                65,
+                1,
+              ), // Optional: makes cursor green
+              decoration: const InputDecoration(
+                hintText: 'Search apps',
+                hintStyle: TextStyle(color: Color.fromRGBO(0, 100, 20, 1)),
+                enabledBorder: UnderlineInputBorder(
+                  borderSide: BorderSide(color: Color.fromRGBO(0, 255, 65, 0.55)),
+                ),
+                focusedBorder: UnderlineInputBorder(
+                  borderSide: BorderSide(
+                    color: Color.fromRGBO(0, 255, 65, 0.55),
+                    width: 2.0,
+                  ),
+                ),
+              ),
             ),
           ),
           Expanded(
@@ -116,9 +154,24 @@ class _InstalledAppsScreenState extends State<InstalledAppsScreen> {
                           leading: InstalledAppIcon(
                             packageName: app.packageName,
                           ),
-                          subtitle: Text(app.packageName, style: const TextStyle(color: Color.fromRGBO(0, 255, 65, 1))),
-                          title: Text(app.name, style: const TextStyle(color: Color.fromRGBO(0, 255, 65, 1))),
-                          trailing: Text(app.versionName, style: const TextStyle(color: Color.fromRGBO(0, 255, 65, 1))),
+                          subtitle: Text(
+                            app.packageName,
+                            style: const TextStyle(
+                              color: Color.fromRGBO(0, 255, 65, 1),
+                            ),
+                          ),
+                          title: Text(
+                            app.name,
+                            style: const TextStyle(
+                              color: Color.fromRGBO(0, 255, 65, 1),
+                            ),
+                          ),
+                          trailing: Text(
+                            app.versionName,
+                            style: const TextStyle(
+                              color: Color.fromRGBO(0, 255, 65, 1),
+                            ),
+                          ),
                           tileColor: const Color.fromRGBO(5, 8, 5, 1),
                           hoverColor: const Color.fromARGB(134, 35, 53, 88),
                           titleAlignment: ListTileTitleAlignment.center,

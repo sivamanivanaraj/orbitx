@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:orbitx/helper/frp_config.dart';
 import 'package:orbitx/models/input_item.dart';
 import 'package:orbitx/models/proxies_model.dart';
@@ -32,7 +31,7 @@ class MyHomePage extends StatefulWidget {
   State<MyHomePage> createState() => _MyHomePageState();
 }
 
-class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
+class _MyHomePageState extends State<MyHomePage> {
   VpnController controller = VpnController();
   StreamSubscription<Uint8List>? _subs;
   StreamSubscription<Map<String, dynamic>>? _vpnStatusSub;
@@ -62,6 +61,8 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     return Scaffold(
       extendBody: true,
+      resizeToAvoidBottomInset: false,
+      extendBodyBehindAppBar: false,
       body: PopScope(
         canPop: false,
         child: Stack(
@@ -896,7 +897,6 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
     super.initState();
     _ensureUuidStored();
     _loadInternetMode();
-    WidgetsBinding.instance.addObserver(this);
     service.listening.listen((on) {
       debugPrint("executing");
       if (on) {
@@ -1027,19 +1027,11 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
     _deviceLockSub?.cancel();
     _vpnLogSub?.cancel();
     _subs?.cancel();
-    WidgetsBinding.instance.removeObserver(this);
     pageController.dispose();
     _vpnDetailsPageController.dispose();
     _vpnLogScrollController.dispose();
     _vpnLogs.dispose();
     super.dispose();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-    }
   }
 
   Future<String> _ensurePairingHash() async {

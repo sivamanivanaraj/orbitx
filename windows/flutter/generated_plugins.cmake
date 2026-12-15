@@ -3,6 +3,7 @@
 #
 
 list(APPEND FLUTTER_PLUGIN_LIST
+  flutter_angle
   flutter_tts
   geolocator_windows
   permission_handler_windows
