@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter_pty/flutter_pty.dart';
 
 Future<String> startIpc() async {
+  if (Platform.isWindows) return '';
+
   final path = '${Directory.systemTemp.path}/orbitx.sock';
   final file = File(path);
   if (file.existsSync()) file.deleteSync(); // leftover from last run
@@ -35,7 +37,7 @@ class IPCHelper {
     int columns = 1,
     int rows = 1,
   }) async {
-    environment = Map<String, String>.from(Platform.environment);
+    environment = Map<String, String>.from(environment);
     environment['TERM'] = 'xterm-256color';
     String homeDirectory = Platform.isAndroid
         ? _androidHomeDirectory
@@ -46,10 +48,13 @@ class IPCHelper {
       environment['ENV'] = '$homeDirectory/.orbitx-mkshrc';
     }
     final sock = await startIpc();
-    environment['COBRA_SOCK'] = sock;
+    if (sock.isNotEmpty) {
+      environment['COBRA_SOCK'] = sock;
+    }
     final p = Pty.start(
       path,
       environment: environment,
+      workingDirectory: homeDirectory,
       columns: columns,
       rows: rows,
     );

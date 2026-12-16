@@ -41,6 +41,9 @@ PS1='$(case "$PWD" in "$HOME") printf "~";; "$HOME"/*) printf "~%s" "${PWD#"$HOM
   @override
   void initState() {
     super.initState();
+    _homeDirectory = Platform.isAndroid
+        ? '/data/data/com.shiva2232.orbitx/files/home'
+        : Platform.environment['HOME'] ?? Directory.current.path;
     _controller = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 6),
@@ -58,33 +61,52 @@ PS1='$(case "$PWD" in "$HOME") printf "~";; "$HOME"/*) printf "~%s" "${PWD#"$HOM
       await homeDir.create(recursive: true);
     }
     if (Platform.isAndroid) {
-      await File('$_homeDirectory/.orbitx-mkshrc').writeAsString(
-        _androidShellConfig,
-      );
+      await File(
+        '$_homeDirectory/.orbitx-mkshrc',
+      ).writeAsString(_androidShellConfig);
     }
   }
 
   void _startPty() {
-    ipcHelper.start(shell, Platform.environment, 
-      columns: terminal.viewWidth,
-      rows: terminal.viewHeight,).then((pty) {
-      pty.output
-          .cast<List<int>>()
-          .transform(Utf8Decoder())
-          .listen(terminal.write);
+    ipcHelper
+        .start(
+          shell,
+          Platform.environment,
+          columns: terminal.viewWidth > 0 ? terminal.viewWidth : 80,
+          rows: terminal.viewHeight > 0 ? terminal.viewHeight : 25,
+        )
+        .then((pty) {
+          if (!mounted) {
+            pty.kill();
+            return;
+          }
 
-      pty.exitCode.then((code) {
-        terminal.write('the process exited with exit code $code');
-      });
+          pty.output
+              .cast<List<int>>()
+              .transform(const Utf8Decoder())
+              .listen(terminal.write);
 
-      terminal.onOutput = (data) {
-        pty.write(const Utf8Encoder().convert(data));
-      };
+          pty.exitCode.then((code) {
+            if (mounted) {
+              terminal.write('\r\nthe process exited with exit code $code\r\n');
+            }
+          });
 
-      terminal.onResize = (w, h, pw, ph) {
-        pty.resize(h, w);
-      };
-    });
+          terminal.onOutput = (data) {
+            pty.write(const Utf8Encoder().convert(data));
+          };
+
+          terminal.onResize = (w, h, pw, ph) {
+            pty.resize(h, w);
+          };
+        })
+        .catchError((Object error) {
+          if (mounted) {
+            terminal.write(
+              '\r\nUnable to start terminal: ${error.toString()}\r\n',
+            );
+          }
+        });
   }
 
   @override
@@ -96,8 +118,8 @@ PS1='$(case "$PWD" in "$HOME") printf "~";; "$HOME"/*) printf "~%s" "${PWD#"$HOM
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-  resizeToAvoidBottomInset: false,
-  backgroundColor: const Color(0xFF030712),
+      resizeToAvoidBottomInset: false,
+      backgroundColor: const Color(0xFF030712),
       // backgroundColor: Colors.transparent,
       body: SafeArea(
         child: Stack(
