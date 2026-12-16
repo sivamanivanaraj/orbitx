@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_pty/flutter_pty.dart';
+import 'package:orbitx/helper/IPC_helper.dart';
 import 'package:orbitx/widgets/painter.dart';
 import 'package:xterm/xterm.dart';
 
@@ -26,8 +26,6 @@ class Xterm extends StatefulWidget {
 }
 
 class _XtermState extends State<Xterm> with SingleTickerProviderStateMixin {
-  static const _androidHomeDirectory =
-      '/data/data/com.shiva2232.orbitx/files/home';
   static const _androidShellConfig = r'''
 . /system/etc/mkshrc
 PS1='$(case "$PWD" in "$HOME") printf "~";; "$HOME"/*) printf "~%s" "${PWD#"$HOME"}";; *) printf "%s" "$PWD";; esac) \$ '
@@ -40,23 +38,9 @@ PS1='$(case "$PWD" in "$HOME") printf "~";; "$HOME"/*) printf "~%s" "${PWD#"$HOM
 
   final terminalController = TerminalController();
 
-  late final Pty pty;
-
-  Map<String, String> _environment = {};
-
   @override
   void initState() {
     super.initState();
-    _environment = Map<String, String>.from(Platform.environment);
-    _environment['TERM'] = 'xterm-256color';
-    _homeDirectory = Platform.isAndroid
-        ? _androidHomeDirectory
-        : Platform.environment['HOME'] ?? Directory.current.path;
-    _environment['HOME'] = _homeDirectory;
-    if (Platform.isAndroid) {
-      _environment['PWD'] = _homeDirectory;
-      _environment['ENV'] = '$_homeDirectory/.orbitx-mkshrc';
-    }
     _controller = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 6),
@@ -81,30 +65,26 @@ PS1='$(case "$PWD" in "$HOME") printf "~";; "$HOME"/*) printf "~%s" "${PWD#"$HOM
   }
 
   void _startPty() {
-    pty = Pty.start(
-      shell,
+    ipcHelper.start(shell, Platform.environment, 
       columns: terminal.viewWidth,
-      rows: terminal.viewHeight,
-      environment: _environment,
-      workingDirectory: _homeDirectory,
-    );
+      rows: terminal.viewHeight,).then((pty) {
+      pty.output
+          .cast<List<int>>()
+          .transform(Utf8Decoder())
+          .listen(terminal.write);
 
-    pty.output
-        .cast<List<int>>()
-        .transform(Utf8Decoder())
-        .listen(terminal.write);
+      pty.exitCode.then((code) {
+        terminal.write('the process exited with exit code $code');
+      });
 
-    pty.exitCode.then((code) {
-      terminal.write('the process exited with exit code $code');
+      terminal.onOutput = (data) {
+        pty.write(const Utf8Encoder().convert(data));
+      };
+
+      terminal.onResize = (w, h, pw, ph) {
+        pty.resize(h, w);
+      };
     });
-
-    terminal.onOutput = (data) {
-      pty.write(const Utf8Encoder().convert(data));
-    };
-
-    terminal.onResize = (w, h, pw, ph) {
-      pty.resize(h, w);
-    };
   }
 
   @override

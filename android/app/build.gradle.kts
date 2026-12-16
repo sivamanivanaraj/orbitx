@@ -29,7 +29,7 @@ android {
     defaultConfig {
         applicationId = "com.shiva2232.orbitx"
         minSdk = flutter.minSdkVersion
-        targetSdk = flutter.targetSdkVersion
+        targetSdk = 28 // flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
