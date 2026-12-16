@@ -21,7 +21,8 @@ Future<String> startIpc() async {
         .transform(utf8.decoder)
         .transform(const LineSplitter())
         .listen((line) {
-          client.writeln('\n');
+          print("IPC: $line");
+          client.writeln('hello world\n');
         });
   });
   return path;
