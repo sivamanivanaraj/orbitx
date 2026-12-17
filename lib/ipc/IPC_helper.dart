@@ -3,8 +3,10 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'gip_packet.dart';
-import 'receiver.dart';
+import 'package:flutter_pty/flutter_pty.dart';
+import 'package:orbitx/ipc/ghost_ipc.dart';
+
+// GIP packet and receiver definitions are included in this file.
 
 class CobraException implements Exception {
   CobraException(this.message);
@@ -14,19 +16,14 @@ class CobraException implements Exception {
 }
 
 class PtySession {
-  const PtySession({
-    required this.streamId,
-    this.processId,
-  });
+  const PtySession({required this.streamId, this.processId});
 
   final int streamId;
   final int? processId;
 }
 
 class CobraService {
-  CobraService({
-    this.maxPayload = gipDefaultMaxPayload,
-  });
+  CobraService({this.maxPayload = gipDefaultMaxPayload});
 
   final int maxPayload;
 
@@ -47,8 +44,7 @@ class CobraService {
       StreamController<GipPacket>.broadcast();
   final StreamController<GipPacket> _audioEnd =
       StreamController<GipPacket>.broadcast();
-  final StreamController<Object> _errors =
-      StreamController<Object>.broadcast();
+  final StreamController<Object> _errors = StreamController<Object>.broadcast();
 
   final Map<int, Completer<GipPacket>> _pending = {};
   final Map<String, CobraPacketHandler> _customReceivers = {};
@@ -78,14 +74,25 @@ class CobraService {
     if (_disposed) throw CobraException('service is disposed');
     if (_socket != null) throw CobraException('already connected');
 
-    final address = InternetAddress(
-      socketPath,
-      type: InternetAddressType.unix,
-    );
+    final address = InternetAddress(socketPath, type: InternetAddressType.unix);
     final socket = await Socket.connect(address, 0);
+    attachSocket(socket);
+  }
+
+  /// Attach an already accepted socket. Use this when Flutter owns the
+  /// ServerSocket and the Go process connects to Flutter.
+  void attachSocket(Socket socket) {
+    if (_disposed) {
+      socket.destroy();
+      throw CobraException('service is disposed');
+    }
+    if (_socket != null) {
+      socket.destroy();
+      throw CobraException('already connected');
+    }
+
     _decoder = GipStreamDecoder(maxPayload: maxPayload);
     _socket = socket;
-
     _subscription = socket.listen(
       _onBytes,
       onError: (Object error, StackTrace stack) {
@@ -148,19 +155,22 @@ class CobraService {
     ).encode(maxPayload: maxPayload);
 
     final completer = Completer<void>();
-    _writeTail = _writeTail.then((_) {
-      final current = _socket;
-      if (current == null) {
-        throw CobraException('socket disconnected before write');
-      }
-      current.add(framed);
-      return current.flush();
-    }).then((_) {
-      if (!completer.isCompleted) completer.complete();
-    }).catchError((Object error, StackTrace stack) {
-      if (!completer.isCompleted) completer.completeError(error, stack);
-      _errors.add(error);
-    });
+    _writeTail = _writeTail
+        .then((_) {
+          final current = _socket;
+          if (current == null) {
+            throw CobraException('socket disconnected before write');
+          }
+          current.add(framed);
+          return current.flush();
+        })
+        .then((_) {
+          if (!completer.isCompleted) completer.complete();
+        })
+        .catchError((Object error, StackTrace stack) {
+          if (!completer.isCompleted) completer.completeError(error, stack);
+          _errors.add(error);
+        });
 
     return completer.future;
   }
@@ -184,9 +194,11 @@ class CobraService {
       type: type,
       streamId: streamId,
       requestId: id,
-      data: data ?? Uint8List.fromList(
-        utf8.encode(json == null ? '{}' : jsonEncode(json)),
-      ),
+      data:
+          data ??
+          Uint8List.fromList(
+            utf8.encode(json == null ? '{}' : jsonEncode(json)),
+          ),
     );
 
     try {
@@ -243,7 +255,7 @@ class CobraService {
         'shell': shell,
         'columns': columns,
         'rows': rows,
-        if (workingDirectory != null) 'working_directory': workingDirectory,
+        'working_directory': ?workingDirectory,
         'environment': environment,
       },
       expectedType: GipMessage.response,
@@ -256,11 +268,13 @@ class CobraService {
   }
 
   Future<void> writePty(int streamId, List<int> bytes) {
-    return send(GipPacket(
-      type: GipMessage.ttyInput,
-      streamId: streamId,
-      data: Uint8List.fromList(bytes),
-    ));
+    return send(
+      GipPacket(
+        type: GipMessage.ttyInput,
+        streamId: streamId,
+        data: Uint8List.fromList(bytes),
+      ),
+    );
   }
 
   Future<void> resizePty(
@@ -268,18 +282,17 @@ class CobraService {
     required int columns,
     required int rows,
   }) {
-    return send(GipPacket.json(
-      type: GipMessage.ttyResize,
-      streamId: streamId,
-      value: {'columns': columns, 'rows': rows},
-    ));
+    return send(
+      GipPacket.json(
+        type: GipMessage.ttyResize,
+        streamId: streamId,
+        value: {'columns': columns, 'rows': rows},
+      ),
+    );
   }
 
   Future<void> closePty(int streamId) {
-    return send(GipPacket(
-      type: GipMessage.ttyClose,
-      streamId: streamId,
-    ));
+    return send(GipPacket(type: GipMessage.ttyClose, streamId: streamId));
   }
 
   Future<void> sendTtsRequest({
@@ -287,21 +300,17 @@ class CobraService {
     String? voice,
     int streamId = 0,
   }) {
-    return send(GipPacket.json(
-      type: GipMessage.ttsRequest,
-      streamId: streamId == 0 ? _allocateStreamId() : streamId,
-      value: {
-        'text': text,
-        if (voice != null) 'voice': voice,
-      },
-    ));
+    return send(
+      GipPacket.json(
+        type: GipMessage.ttsRequest,
+        streamId: streamId == 0 ? _allocateStreamId() : streamId,
+        value: {'text': text, 'voice': ?voice},
+      ),
+    );
   }
 
   Future<void> stopTts(int streamId) {
-    return send(GipPacket(
-      type: GipMessage.audioStop,
-      streamId: streamId,
-    ));
+    return send(GipPacket(type: GipMessage.audioStop, streamId: streamId));
   }
 
   void registerCustomReceiver(String name, CobraPacketHandler handler) {
@@ -319,15 +328,13 @@ class CobraService {
     Map<String, dynamic> payload = const {},
     int streamId = 0,
   }) {
-    return send(GipPacket.json(
-      type: GipMessage.extension,
-      streamId: streamId,
-      value: {
-        'receiver': receiver,
-        'action': action,
-        'payload': payload,
-      },
-    ));
+    return send(
+      GipPacket.json(
+        type: GipMessage.extension,
+        streamId: streamId,
+        value: {'receiver': receiver, 'action': action, 'payload': payload},
+      ),
+    );
   }
 
   void _onBytes(List<int> bytes) {
@@ -355,6 +362,26 @@ class CobraService {
     }
 
     switch (packet.type) {
+      case GipMessage.hello:
+        // Flutter is the socket server in this mode. Reply to the Go client's
+        // Hello and preserve its request ID for the handshake.
+        unawaited(
+          send(
+            GipPacket.json(
+              type: GipMessage.welcome,
+              flags: GipFlags.response,
+              requestId: packet.requestId,
+              value: {
+                'protocol_version': gipProtocolVersion,
+                'server': 'ghost-flutter',
+                'capabilities': ['tty', 'tts', 'audio', 'custom'],
+              },
+            ),
+          ).catchError((Object error) {
+            _errors.add(error);
+          }),
+        );
+        break;
       case GipMessage.systemEvent:
         _androidEvents.add(packet);
         break;
@@ -432,4 +459,160 @@ class CobraService {
     await _audioEnd.close();
     await _errors.close();
   }
+}
+
+/// Flutter owns and listens on this Unix-domain socket. The Go process is the
+/// connecting client. This class accepts that connection and attaches it to
+/// CobraService so all GIP packet handling remains in one place.
+class CobraIpcHost {
+  CobraIpcHost(this.cobra);
+
+  final CobraService cobra;
+  ServerSocket? _server;
+  String? _socketPath;
+  Completer<void>? _clientConnected;
+
+  String? get socketPath => _socketPath;
+  bool get hasClient => cobra.isConnected;
+
+  Future<String> start() async {
+    if (Platform.isWindows) return '';
+    if (_server != null) return _socketPath!;
+
+    final path = '${Directory.systemTemp.path}/orbitx.sock';
+    final file = File(path);
+    if (file.existsSync()) {
+      file.deleteSync();
+    }
+
+    _clientConnected = Completer<void>();
+    final server = await ServerSocket.bind(
+      InternetAddress(path, type: InternetAddressType.unix),
+      0,
+    );
+    _server = server;
+    _socketPath = path;
+
+    server.listen(
+      (Socket client) {
+        try {
+          // One active Go client is supported by this CobraService instance.
+          cobra.attachSocket(client);
+          final connected = _clientConnected;
+          if (connected != null && !connected.isCompleted) {
+            connected.complete();
+          }
+        } catch (error, stack) {
+          stderr.writeln('Cobra IPC accept failed: $error\n$stack');
+          client.destroy();
+        }
+      },
+      onError: (Object error, StackTrace stack) {
+        stderr.writeln('Cobra IPC server error: $error\n$stack');
+        final connected = _clientConnected;
+        if (connected != null && !connected.isCompleted) {
+          connected.completeError(error, stack);
+        }
+      },
+    );
+
+    return path;
+  }
+
+  Future<void> waitForClient({
+    Duration timeout = const Duration(seconds: 20),
+  }) async {
+    if (cobra.isConnected) return;
+    final connected = _clientConnected;
+    if (connected == null) {
+      throw StateError('Call start() before waitForClient().');
+    }
+    await connected.future.timeout(timeout);
+  }
+
+  Future<void> closeServer() async {
+    await _server?.close();
+    _server = null;
+    final path = _socketPath;
+    _socketPath = null;
+    if (path != null) {
+      final file = File(path);
+      if (file.existsSync()) file.deleteSync();
+    }
+  }
+}
+
+/// Shared service and host. Use these from the rest of the Flutter app.
+final CobraService cobra = CobraService();
+final CobraService _terminalCobra = CobraService();
+final CobraIpcHost cobraIpcHost = CobraIpcHost(_terminalCobra);
+
+/// Starts Flutter's Unix socket server and returns its path for COBRA_SOCK.
+Future<String> startIpc() => cobraIpcHost.start();
+
+class IPCHelper {
+  final String _androidHomeDirectory =
+      '/data/data/com.shiva2232.orbitx/files/home';
+
+  IPCHelper();
+
+  Future<Pty> start(
+    String path,
+    Map<String, String> environment, {
+    int columns = 1,
+    int rows = 1,
+  }) async {
+    final env = Map<String, String>.from(environment);
+    env['TERM'] = 'xterm-256color';
+
+    final homeDirectory = Platform.isAndroid
+        ? _androidHomeDirectory
+        : Platform.environment['HOME'] ?? Directory.current.path;
+
+    env['HOME'] = homeDirectory;
+    if (Platform.isAndroid) {
+      env['PWD'] = homeDirectory;
+      env['ENV'] = '$homeDirectory/.orbitx-mkshrc';
+    }
+
+    // Bind the Flutter-owned socket before launching the Go process.
+    final socketPath = await startIpc();
+    if (socketPath.isNotEmpty) {
+      env['COBRA_SOCK'] = socketPath;
+    }
+    env['GHOST_TTS_SOCK'] = '$homeDirectory/cobra.sock';
+
+    return Pty.start(
+      path,
+      environment: env,
+      workingDirectory: homeDirectory,
+      columns: columns,
+      rows: rows,
+    );
+  }
+}
+
+final IPCHelper ipcHelper = IPCHelper();
+
+/// Convenience TTS request. Supply a non-zero stream ID if you need to stop
+/// this exact utterance later; otherwise CobraService allocates one internally.
+Future<void> speakTts({
+  required String text,
+  String? voice,
+  int streamId = 0,
+}) => cobra.sendTtsRequest(text: text, voice: voice, streamId: streamId);
+
+/// Stop an utterance when you already know its stream ID.
+Future<void> stopTts(int streamId) => cobra.stopTts(streamId);
+
+/// Wait until the Go process has connected to Flutter's socket.
+Future<void> waitForCobraClient({
+  Duration timeout = const Duration(seconds: 20),
+}) => cobraIpcHost.waitForClient(timeout: timeout);
+
+/// Shut down the listener and GIP connection. Call when the owner is disposed.
+Future<void> disposeCobraIpc() async {
+  await cobraIpcHost.closeServer();
+  await cobra.dispose();
+  await _terminalCobra.dispose();
 }

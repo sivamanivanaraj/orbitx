@@ -34,7 +34,7 @@ dependencies:
   shared_preferences: ^2.0.18
   
   permission_handler: ^12.0.3
-  flutter_osm_plugin: ^1.4.5
+  flutter_osm_plugin: ^1.4.6
   sqflite: ^2.4.3
   path: ^1.9.1
   xterm: ^4.0.0
@@ -60,6 +60,8 @@ dependencies:
   device_info_plus: ^11.5.0
   three_js: ^0.3.0
 
+  audio_stream_player: ^1.1.0
+  
 dev_dependencies:
   flutter_test:
     sdk: flutter

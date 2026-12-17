@@ -4,7 +4,6 @@
 
 list(APPEND FLUTTER_PLUGIN_LIST
   flutter_angle
-  permission_manager
   url_launcher_linux
 )
 

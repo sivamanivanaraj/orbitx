@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:orbitx/helper/IPC_helper.dart';
+import 'package:orbitx/ipc/IPC_helper.dart';
 import 'package:orbitx/widgets/painter.dart';
 import 'package:xterm/xterm.dart';
 
