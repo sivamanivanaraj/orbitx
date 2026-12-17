@@ -8,11 +8,10 @@ late final AppLifecycleListener _appLifecycleListener;
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  final ttsIpc = TtsIpcService();
-  unawaited(ttsIpc.start());
+  unawaited(ttsIpcService.start());
   _appLifecycleListener = AppLifecycleListener(
     onDetach: () {
-      unawaited(ttsIpc.dispose());
+      unawaited(ttsIpcService.dispose());
       _appLifecycleListener.dispose();
     },
   );

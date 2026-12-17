@@ -5,7 +5,6 @@
 import FlutterMacOS
 import Foundation
 
-import audio_stream_player
 import device_info_plus
 import flutter_angle
 import flutter_local_notifications
@@ -19,7 +18,6 @@ import url_launcher_macos
 import webview_flutter_wkwebview
 
 func RegisterGeneratedPlugins(registry: FlutterPluginRegistry) {
-  AudioStreamPlayerPlugin.register(with: registry.registrar(forPlugin: "AudioStreamPlayerPlugin"))
   DeviceInfoPlusMacosPlugin.register(with: registry.registrar(forPlugin: "DeviceInfoPlusMacosPlugin"))
   FlutterAnglePlugin.register(with: registry.registrar(forPlugin: "FlutterAnglePlugin"))
   FlutterLocalNotificationsPlugin.register(with: registry.registrar(forPlugin: "FlutterLocalNotificationsPlugin"))

@@ -4,10 +4,7 @@
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'dart:typed_data';
-
-import 'package:flutter_pty/flutter_pty.dart';
 
 const int gipProtocolVersion = 1;
 const int gipHeaderSize = 40;
@@ -33,11 +30,6 @@ abstract final class GipMessage {
   static const int ttyClose = 0x0204;
 
   static const int ttsRequest = 0x0300;
-  static const int audioStart = 0x0301;
-  static const int audioPcm = 0x0302;
-  static const int audioEnd = 0x0303;
-  static const int audioRms = 0x0304;
-  static const int audioStop = 0x0305;
 
   static const int processStart = 0x0400;
   static const int processStop = 0x0401;
@@ -104,10 +96,14 @@ class GipPacket {
     if (data.length > maxPayload) {
       throw FormatException('GIP payload too large: ${data.length}');
     }
-    if (type < 0 || type > 0xffff ||
-        flags < 0 || flags > 0xffff ||
-        streamId < 0 || streamId > 0xffffffff ||
-        sequence < 0 || requestId < 0 ||
+    if (type < 0 ||
+        type > 0xffff ||
+        flags < 0 ||
+        flags > 0xffff ||
+        streamId < 0 ||
+        streamId > 0xffffffff ||
+        sequence < 0 ||
+        requestId < 0 ||
         sequence > 0x7fffffffffffffff ||
         requestId > 0x7fffffffffffffff) {
       throw FormatException('GIP header field out of range');
@@ -144,8 +140,7 @@ class GipPacket {
     if (h.getUint8(5) != gipHeaderSize) {
       throw const FormatException('Unsupported GIP header length');
     }
-    if (h.getUint16(10, Endian.big) != 0 ||
-        h.getUint32(36, Endian.big) != 0) {
+    if (h.getUint16(10, Endian.big) != 0 || h.getUint32(36, Endian.big) != 0) {
       throw const FormatException('GIP reserved fields must be zero');
     }
     final length = h.getUint32(32, Endian.big);
@@ -184,7 +179,9 @@ class GipStreamDecoder {
 
     while (_buffer.length - offset >= gipHeaderSize) {
       final header = Uint8List.sublistView(
-        _buffer, offset, offset + gipHeaderSize,
+        _buffer,
+        offset,
+        offset + gipHeaderSize,
       );
       final h = ByteData.sublistView(header);
       if (h.getUint32(0, Endian.big) != gipMagic) {
@@ -200,10 +197,7 @@ class GipStreamDecoder {
       final payload = Uint8List.fromList(
         _buffer.sublist(offset + gipHeaderSize, offset + frameLength),
       );
-      packets.add(GipPacket.decode(
-        Uint8List.fromList(header),
-        payload,
-      ));
+      packets.add(GipPacket.decode(Uint8List.fromList(header), payload));
       offset += frameLength;
     }
 

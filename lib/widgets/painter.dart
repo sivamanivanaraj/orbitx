@@ -1,11 +1,11 @@
-
 import 'package:flutter/material.dart';
 import 'dart:math' as math;
 
 class ElectronOrbitPainter extends CustomPainter {
   final double progress;
+  final double audioAmplitude;
 
-  ElectronOrbitPainter({required this.progress});
+  ElectronOrbitPainter({required this.progress, this.audioAmplitude = 0});
 
   static const Color cyan = Color(0xFF22D3EE);
   static const Color purple = Color(0xFF818CF8);
@@ -25,12 +25,7 @@ class ElectronOrbitPainter extends CustomPainter {
 
     // Orbital configurations
     final orbits = [
-      OrbitConfig(
-        rotation: math.pi / 4,
-        tilt: 0.20,
-        phase: 0,
-        color: cyan,
-      ),
+      OrbitConfig(rotation: math.pi / 4, tilt: 0.20, phase: 0, color: cyan),
       OrbitConfig(
         rotation: -math.pi / 4,
         tilt: -0.20,
@@ -41,27 +36,14 @@ class ElectronOrbitPainter extends CustomPainter {
 
     // Draw orbital paths
     for (final orbit in orbits) {
-      _drawOrbit(
-        canvas,
-        center,
-        radiusX,
-        radiusY,
-        orbit,
-      );
+      _drawOrbit(canvas, center, radiusX, radiusY, orbit);
     }
 
     // Draw electrons and their trails
     for (final orbit in orbits) {
       final angle = time + orbit.phase;
 
-      _drawTrail(
-        canvas,
-        center,
-        radiusX,
-        radiusY,
-        orbit,
-        angle,
-      );
+      _drawTrail(canvas, center, radiusX, radiusY, orbit, angle);
 
       final electronPosition = _getPosition(
         center,
@@ -71,16 +53,11 @@ class ElectronOrbitPainter extends CustomPainter {
         angle,
       );
 
-      _drawElectron(
-        canvas,
-        electronPosition,
-        orbit.color,
-        time,
-      );
+      _drawElectron(canvas, electronPosition, orbit.color, time);
     }
 
     // Central nucleus
-    _drawNucleus(canvas, center, time);
+    _drawNucleus(canvas, center, time, audioAmplitude);
   }
 
   Offset _getPosition(
@@ -97,17 +74,12 @@ class ElectronOrbitPainter extends CustomPainter {
     final tiltedY = y * math.cos(orbit.tilt);
 
     final rotatedX =
-        x * math.cos(orbit.rotation) -
-        tiltedY * math.sin(orbit.rotation);
+        x * math.cos(orbit.rotation) - tiltedY * math.sin(orbit.rotation);
 
     final rotatedY =
-        x * math.sin(orbit.rotation) +
-        tiltedY * math.cos(orbit.rotation);
+        x * math.sin(orbit.rotation) + tiltedY * math.cos(orbit.rotation);
 
-    return Offset(
-      center.dx + rotatedX,
-      center.dy + rotatedY,
-    );
+    return Offset(center.dx + rotatedX, center.dy + rotatedY);
   }
 
   void _drawOrbit(
@@ -124,13 +96,7 @@ class ElectronOrbitPainter extends CustomPainter {
     for (int i = 0; i <= segments; i++) {
       final angle = (i / segments) * 2 * math.pi;
 
-      final position = _getPosition(
-        center,
-        radiusX,
-        radiusY,
-        orbit,
-        angle,
-      );
+      final position = _getPosition(center, radiusX, radiusY, orbit, angle);
 
       if (i == 0) {
         path.moveTo(position.dx, position.dy);
@@ -163,15 +129,7 @@ class ElectronOrbitPainter extends CustomPainter {
     for (int i = 0; i < trailCount; i++) {
       final trailAngle = angle - i * 0.055;
 
-      positions.add(
-        _getPosition(
-          center,
-          radiusX,
-          radiusY,
-          orbit,
-          trailAngle,
-        ),
-      );
+      positions.add(_getPosition(center, radiusX, radiusY, orbit, trailAngle));
     }
 
     // Fading line segments
@@ -196,18 +154,12 @@ class ElectronOrbitPainter extends CustomPainter {
       canvas.drawCircle(
         positions[i],
         radius,
-        Paint()
-          ..color = orbit.color.withValues(alpha: opacity),
+        Paint()..color = orbit.color.withValues(alpha: opacity),
       );
     }
   }
 
-  void _drawElectron(
-    Canvas canvas,
-    Offset position,
-    Color color,
-    double time,
-  ) {
+  void _drawElectron(Canvas canvas, Offset position, Color color, double time) {
     final pulse = 1 + math.sin(time * 5) * 0.08;
 
     // Outer glow
@@ -221,12 +173,7 @@ class ElectronOrbitPainter extends CustomPainter {
             color.withValues(alpha: 0.12),
             color.withValues(alpha: 0),
           ],
-        ).createShader(
-          Rect.fromCircle(
-            center: position,
-            radius: 16 * pulse,
-          ),
-        ),
+        ).createShader(Rect.fromCircle(center: position, radius: 16 * pulse)),
     );
 
     // Electron body
@@ -235,33 +182,23 @@ class ElectronOrbitPainter extends CustomPainter {
       5.5 * pulse,
       Paint()
         ..shader = RadialGradient(
-          colors: [
-            Colors.white,
-            color,
-            color.withValues(alpha: 0.8),
-          ],
-        ).createShader(
-          Rect.fromCircle(
-            center: position,
-            radius: 5.5 * pulse,
-          ),
-        ),
+          colors: [Colors.white, color, color.withValues(alpha: 0.8)],
+        ).createShader(Rect.fromCircle(center: position, radius: 5.5 * pulse)),
     );
 
     // Bright core
-    canvas.drawCircle(
-      position,
-      2,
-      Paint()..color = Colors.white,
-    );
+    canvas.drawCircle(position, 2, Paint()..color = Colors.white);
   }
 
   void _drawNucleus(
     Canvas canvas,
     Offset center,
     double time,
+    double amplitude,
   ) {
-    final pulse = 1 + math.sin(time * 3) * 0.1;
+    final intensity = math.sqrt(amplitude.clamp(0.0, 1.0));
+    final pulse = (1 + math.sin(time * 3) * 0.1) * (1 + intensity * 0.9);
+    final coreRadius = 7 + intensity * 10;
 
     canvas.drawCircle(
       center,
@@ -273,35 +210,24 @@ class ElectronOrbitPainter extends CustomPainter {
             cyan.withValues(alpha: 0.08),
             Colors.transparent,
           ],
-        ).createShader(
-          Rect.fromCircle(
-            center: center,
-            radius: 24 * pulse,
-          ),
-        ),
+        ).createShader(Rect.fromCircle(center: center, radius: 24 * pulse)),
     );
 
     canvas.drawCircle(
       center,
-      7,
+      coreRadius,
       Paint()
         ..color = Colors.white
-        ..maskFilter = const MaskFilter.blur(
-          BlurStyle.normal,
-          2,
-        ),
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2),
     );
 
-    canvas.drawCircle(
-      center,
-      4,
-      Paint()..color = Colors.white,
-    );
+    canvas.drawCircle(center, coreRadius * 0.57, Paint()..color = Colors.white);
   }
 
   @override
   bool shouldRepaint(covariant ElectronOrbitPainter oldDelegate) {
-    return oldDelegate.progress != progress;
+    return oldDelegate.progress != progress ||
+        oldDelegate.audioAmplitude != audioAmplitude;
   }
 }
 

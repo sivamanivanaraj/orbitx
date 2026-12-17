@@ -42,6 +42,8 @@ class MainActivity : FlutterActivity() {
     @Volatile private var logcatProcess: Process? = null
     private var logcatThread: Thread? = null
     private val logcatHandler = Handler(Looper.getMainLooper())
+    private var ttsEventSink: EventChannel.EventSink? = null
+    private var ttsController: AndroidTtsController? = null
     private var deviceLockEventSink: EventChannel.EventSink? = null
     private var deviceLockReceiver: BroadcastReceiver? = null
     private var installedAppsBridge: InstalledAppsBridge? = null
@@ -176,6 +178,48 @@ class MainActivity : FlutterActivity() {
         installedAppsBridge = InstalledAppsBridge(this).also {
             it.attachTo(flutterEngine.dartExecutor.binaryMessenger)
         }
+        ttsController = AndroidTtsController(applicationContext) { event ->
+            ttsEventSink?.success(event)
+        }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, TTS_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "speak" -> {
+                        val text = call.argument<String>("text")
+                        val utteranceId = call.argument<String>("utteranceId")
+                        if (text.isNullOrBlank() || utteranceId.isNullOrBlank()) {
+                            result.error(
+                                "INVALID_TTS_REQUEST",
+                                "Text and utterance ID are required.",
+                                null,
+                            )
+                        } else {
+                            ttsController?.speak(text, utteranceId)
+                            result.success(null)
+                        }
+                    }
+                    "stop" -> {
+                        ttsController?.stop()
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, TTS_EVENT_CHANNEL)
+            .setStreamHandler(
+                object : EventChannel.StreamHandler {
+                    override fun onListen(
+                        arguments: Any?,
+                        events: EventChannel.EventSink,
+                    ) {
+                        ttsEventSink = events
+                    }
+
+                    override fun onCancel(arguments: Any?) {
+                        ttsEventSink = null
+                    }
+                },
+            )
         methodChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, LOG_CHANNEL)
             .setStreamHandler(
@@ -282,6 +326,9 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        ttsEventSink = null
+        ttsController?.dispose()
+        ttsController = null
         deviceLockEventSink = null
         unregisterDeviceLockReceiver()
         installedAppsBridge?.dispose()
@@ -468,6 +515,8 @@ class MainActivity : FlutterActivity() {
 
     companion object {
         private const val CHANNEL = "com.home.vpn/permission"
+        private const val TTS_CHANNEL = "orbitx/tts"
+        private const val TTS_EVENT_CHANNEL = "orbitx/tts_events"
         private const val LOG_CHANNEL = "com.home.vpn/logs"
         private const val DEVICE_LOCK_CHANNEL = "device_lock/events"
         private const val TUN_READY_ACTION = "com.shiva2232.orbitx.TUN_READY"

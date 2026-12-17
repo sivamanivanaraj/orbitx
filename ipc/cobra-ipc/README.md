@@ -1,8 +1,8 @@
 # Cobra IPC (GIP v1)
 
-A small, language-independent, framed IPC package for GHOST. It uses a persistent
-Unix domain stream socket and a fixed 40-byte, big-endian header. The payload can
-be JSON for control messages or arbitrary bytes for TTY/audio/file data.
+A small, language-independent, framed IPC package for GHOST. It uses a fixed
+40-byte, big-endian header over a stream socket. The payload can be JSON for
+control messages or arbitrary bytes for TTY/file data.
 
 > The module path is a placeholder. Change the `module` line in `go.mod` to your
 > own repository path before publishing, or use a Go `replace` directive while
@@ -42,20 +42,29 @@ if err := reply.DecodeJSON(&welcome); err != nil { return err }
 ```
 
 `JSON` and `Data` are mutually exclusive. Use `JSON` for small control
-messages; use `Data` for raw PCM, terminal bytes, and other binary payloads.
+messages; use `Data` for terminal bytes and other binary payloads.
 
-### Binary audio
+### Text-to-speech
 
 ```go
 err := cobra.Write(&gip.CobraPayload{
-    Type: gip.MsgAudioPCM,
+    Type: gip.MsgTTSRequest,
     StreamID: 2001,
-    Data: pcm16Bytes,
+    JSON: gip.TTSRequest{Text: "Hello from OrbitX"},
 })
 ```
 
-Send an `MsgAudioStart` JSON packet first to describe codec, sample rate,
-channels, and sample format. Keep audio packets small (for example, 10–20 ms).
+The receiving Android app speaks the text with its native TTS engine. Generated
+audio remains local to Android; GIP does not carry PCM audio packets.
+
+OrbitX accepts this same GIP `MsgTTSRequest` over its app-owned Unix socket and
+over TCP on `0.0.0.0:8765`. The Flutter app creates both listeners at startup
+and closes them when the app shuts down. Send a `MsgHello` first to receive the
+normal `MsgWelcome` response; the request may then be sent on that connection.
+Build the Android ARM64 terminal client with `tts/build-ghost-tts.sh`. Install
+the resulting `tts` executable as `$HOME/bin/tts` in the OrbitX terminal; the
+app adds that directory to `PATH`. It uses `COBRA_SOCK` by default, or accepts
+`--tcp <device-ip>:8765` for a network request. Then run `tts "hello world"`.
 
 ### TTY
 
@@ -68,7 +77,7 @@ err := cobra.Write(&gip.CobraPayload{
 ```
 
 `StreamID` identifies a logical session. Use a distinct stream ID for each
-terminal or audio session.
+terminal or TTS request stream.
 
 ## Server
 

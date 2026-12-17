@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:orbitx/ipc/IPC_helper.dart';
+import 'package:orbitx/services/tts_ipc_service.dart';
 import 'package:orbitx/widgets/painter.dart';
 import 'package:xterm/xterm.dart';
 
@@ -28,6 +29,7 @@ class Xterm extends StatefulWidget {
 class _XtermState extends State<Xterm> with SingleTickerProviderStateMixin {
   static const _androidShellConfig = r'''
 . /system/etc/mkshrc
+export PATH="$HOME/bin:$PATH"
 PS1='$(case "$PWD" in "$HOME") printf "~";; "$HOME"/*) printf "~%s" "${PWD#"$HOME"}";; *) printf "%s" "$PWD";; esac) \$ '
 ''';
 
@@ -61,6 +63,7 @@ PS1='$(case "$PWD" in "$HOME") printf "~";; "$HOME"/*) printf "~%s" "${PWD#"$HOM
       await homeDir.create(recursive: true);
     }
     if (Platform.isAndroid) {
+      await Directory('$_homeDirectory/bin').create(recursive: true);
       await File(
         '$_homeDirectory/.orbitx-mkshrc',
       ).writeAsString(_androidShellConfig);
@@ -130,9 +133,17 @@ PS1='$(case "$PWD" in "$HOME") printf "~";; "$HOME"/*) printf "~%s" "${PWD#"$HOM
               child: AnimatedBuilder(
                 animation: _controller,
                 builder: (context, child) {
-                  return CustomPaint(
-                    painter: ElectronOrbitPainter(progress: _controller.value),
-                    child: const SizedBox.expand(),
+                  return ValueListenableBuilder<TtsVisualState>(
+                    valueListenable: ttsIpcService.visualState,
+                    builder: (context, state, _) {
+                      return CustomPaint(
+                        painter: ElectronOrbitPainter(
+                          progress: _controller.value,
+                          audioAmplitude: state.amplitude,
+                        ),
+                        child: const SizedBox.expand(),
+                      );
+                    },
                   );
                 },
               ),
@@ -185,6 +196,87 @@ PS1='$(case "$PWD" in "$HOME") printf "~";; "$HOME"/*) printf "~%s" "${PWD#"$HOM
                   }
                 }
               },
+            ),
+            Positioned(
+              left: 20,
+              right: 20,
+              bottom: 32,
+              child: ValueListenableBuilder<TtsVisualState>(
+                valueListenable: ttsIpcService.visualState,
+                builder: (context, state, _) {
+                  if (state.text.isEmpty) return const SizedBox.shrink();
+
+                  final start = state.wordStart
+                      .clamp(0, state.text.length)
+                      .toInt();
+                  final end = state.wordEnd
+                      .clamp(start, state.text.length)
+                      .toInt();
+                  final hasCurrentWord = end > start;
+
+                  return IgnorePointer(
+                    child: Container(
+                      constraints: const BoxConstraints(maxHeight: 128),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 12,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xE9080D18),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: const Color(0x9938E8FF),
+                          width: 1,
+                        ),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x5538E8FF),
+                            blurRadius: 18,
+                            spreadRadius: 1,
+                          ),
+                        ],
+                      ),
+                      child: SingleChildScrollView(
+                        reverse: true,
+                        child: RichText(
+                          textAlign: TextAlign.center,
+                          text: TextSpan(
+                            style: const TextStyle(
+                              color: Color(0xFFE7F8FF),
+                              fontSize: 17,
+                              height: 1.35,
+                              fontWeight: FontWeight.w500,
+                            ),
+                            children: [
+                              if (hasCurrentWord)
+                                TextSpan(text: state.text.substring(0, start)),
+                              if (hasCurrentWord)
+                                TextSpan(
+                                  text: state.text.substring(start, end),
+                                  style: const TextStyle(
+                                    color: Color(0xFF75F4FF),
+                                    fontWeight: FontWeight.w800,
+                                    shadows: [
+                                      Shadow(
+                                        color: Color(0xCC20DFFF),
+                                        blurRadius: 12,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              TextSpan(
+                                text: state.text.substring(
+                                  hasCurrentWord ? end : 0,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
             ),
           ],
         ),

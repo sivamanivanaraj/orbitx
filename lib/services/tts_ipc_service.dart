@@ -2,212 +2,285 @@ import 'dart:async';
 import 'dart:developer' as developer;
 import 'dart:io';
 
-import 'package:audio_stream_player/audio_stream_player.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:orbitx/ipc/IPC_helper.dart';
 import 'package:orbitx/ipc/ghost_ipc.dart';
+
+@immutable
+class TtsVisualState {
+  const TtsVisualState({
+    this.text = '',
+    this.wordStart = -1,
+    this.wordEnd = -1,
+    this.amplitude = 0,
+    this.speaking = false,
+  });
+
+  final String text;
+  final int wordStart;
+  final int wordEnd;
+  final double amplitude;
+  final bool speaking;
+}
+
+class _TcpTtsClient {
+  _TcpTtsClient(this.service);
+
+  final CobraService service;
+  final List<StreamSubscription<dynamic>> subscriptions = [];
+}
 
 class TtsIpcService {
   TtsIpcService();
 
-  final CobraService _cobra = cobra;
-  final Map<int, AudioStreamPlayer> _players = {};
-  final List<StreamSubscription<dynamic>> _subscriptions = [];
-  Future<void> _audioEventTail = Future<void>.value();
-  Timer? _retryTimer;
-  Future<void>? _connectTask;
+  static const int tcpPort = 8765;
+  static const int _maxTcpClients = 16;
+  static const int _maxQueuedRequests = 32;
+  static const int _maxTextLength = 8192;
+  static const int _maxTcpPayload = 64 * 1024;
+  static const MethodChannel _ttsMethods = MethodChannel('orbitx/tts');
+  static const EventChannel _ttsEvents = EventChannel('orbitx/tts_events');
+
+  final ValueNotifier<TtsVisualState> visualState = ValueNotifier(
+    const TtsVisualState(),
+  );
+  final Set<_TcpTtsClient> _tcpClients = {};
+  final Map<String, String> _utteranceText = {};
+  Future<void> _ipcEventTail = Future<void>.value();
+  StreamSubscription<GipPacket>? _unixTtsSubscription;
+  StreamSubscription<dynamic>? _nativeSubscription;
+  StreamSubscription<Socket>? _tcpAcceptSubscription;
+  ServerSocket? _tcpServer;
+  String? _unixSocketPath;
+  String? _activeUtteranceId;
+  int _nextUtteranceId = 0;
+  int _queuedRequests = 0;
   bool _started = false;
   bool _disposed = false;
-
-  String get _socketPath {
-    final ghostSocketPath = Platform.environment['GHOST_TTS_SOCK'];
-    if (ghostSocketPath != null && ghostSocketPath.isNotEmpty) {
-      return ghostSocketPath;
-    }
-
-    final configuredPath = Platform.environment['COBRA_SOCK'];
-    if (configuredPath != null && configuredPath.isNotEmpty) {
-      return configuredPath;
-    }
-
-    if (Platform.isAndroid) {
-      return '/data/data/com.shiva2232.orbitx/files/home/cobra.sock';
-    }
-
-    final home = Platform.environment['HOME'] ?? Directory.current.path;
-    return '$home/cobra.sock';
-  }
 
   Future<void> start() async {
     if (_started || _disposed) return;
     _started = true;
-    if (Platform.isWindows) {
+    if (!Platform.isAndroid) {
       developer.log(
-        'Unix-domain TTS IPC is not supported on Windows.',
+        'Android TTS output is unavailable on this platform.',
         name: 'orbitx.tts_ipc',
       );
       return;
     }
-    await _connect();
-  }
 
-  Future<void> _connect() {
-    if (_disposed || _cobra.isConnected || _connectTask != null) {
-      return _connectTask ?? Future<void>.value();
-    }
-    final task = _connectToSocket();
-    _connectTask = task;
-    return task;
-  }
+    _nativeSubscription = _ttsEvents.receiveBroadcastStream().listen(
+      _onNativeEvent,
+      onError: (Object error, StackTrace stack) => _reportError(error, stack),
+    );
+    _unixTtsSubscription = cobraIpcHost.onTtsRequest.listen(_enqueueTtsRequest);
 
-  Future<void> _connectToSocket() async {
     try {
-      await _cobra.connectUnix(_socketPath);
-      _subscribe();
-      await _cobra.hello();
+      _unixSocketPath = await startIpc();
+    } catch (error, stack) {
+      _reportError(error, stack);
+    }
+
+    try {
+      final server = await ServerSocket.bind(InternetAddress.anyIPv4, tcpPort);
       if (_disposed) {
-        await _cobra.disconnect();
+        await server.close();
         return;
       }
+      _tcpServer = server;
+      _tcpAcceptSubscription = server.listen(
+        _acceptTcpClient,
+        onError: (Object error, StackTrace stack) => _reportError(error, stack),
+      );
       developer.log(
-        'Connected to TTS IPC at $_socketPath',
+        'TTS GIP endpoints ready: Unix ${_unixSocketPath ?? "unavailable"}, '
+        'TCP 0.0.0.0:$tcpPort',
         name: 'orbitx.tts_ipc',
       );
-    } on SocketException catch (error) {
-      for (final subscription in _subscriptions) {
-        await subscription.cancel();
-      }
-      _subscriptions.clear();
-      await _cobra.disconnect();
-      if (!_disposed) {
-        developer.log(
-          'TTS IPC unavailable at $_socketPath; retrying.',
-          name: 'orbitx.tts_ipc',
-          error: error,
-        );
-        _retryTimer = Timer(const Duration(seconds: 2), () {
-          _retryTimer = null;
-          unawaited(_connect());
-        });
-      }
-    } catch (error) {
-      for (final subscription in _subscriptions) {
-        await subscription.cancel();
-      }
-      _subscriptions.clear();
-      await _cobra.disconnect();
-      rethrow;
-    } finally {
-      _connectTask = null;
+    } catch (error, stack) {
+      _reportError(error, stack);
     }
   }
 
-  void _subscribe() {
-    _subscriptions
-      ..add(_cobra.onAudioStart.listen(_enqueueAudioEvent))
-      ..add(_cobra.onAudioPcm.listen(_enqueueAudioEvent))
-      ..add(_cobra.onAudioEnd.listen(_enqueueAudioEvent))
-      ..add(
-        _cobra.errors.listen((error) {
-          _reportError(error, StackTrace.current);
-        }),
+  void _acceptTcpClient(Socket socket) {
+    if (_disposed) {
+      socket.destroy();
+      return;
+    }
+    if (_tcpClients.length >= _maxTcpClients) {
+      socket.destroy();
+      _reportError(
+        StateError('TTS TCP client limit reached.'),
+        StackTrace.current,
       );
+      return;
+    }
+
+    final service = CobraService(maxPayload: _maxTcpPayload);
+    final client = _TcpTtsClient(service);
+    client.subscriptions
+      ..add(service.onTtsRequest.listen(_enqueueTtsRequest))
+      ..add(
+        service.errors.listen(
+          (error) => _reportError(error, StackTrace.current),
+        ),
+      );
+
+    _tcpClients.add(client);
+    try {
+      service.attachSocket(socket);
+    } catch (error, stack) {
+      _reportError(error, stack);
+      socket.destroy();
+      unawaited(_disposeTcpClient(client));
+      return;
+    }
+
+    unawaited(
+      socket.done.then<void>((_) => _disposeTcpClient(client)).catchError((
+        Object error,
+        StackTrace stack,
+      ) {
+        _reportError(error, stack);
+        return _disposeTcpClient(client);
+      }),
+    );
   }
 
-  void _enqueueAudioEvent(GipPacket packet) {
-    _audioEventTail = _audioEventTail
-        .then((_) => _handleAudioEvent(packet))
+  Future<void> _disposeTcpClient(_TcpTtsClient client) async {
+    if (!_tcpClients.remove(client)) return;
+    for (final subscription in client.subscriptions) {
+      await subscription.cancel();
+    }
+    await client.service.dispose();
+  }
+
+  void _enqueueTtsRequest(GipPacket packet) {
+    if (_disposed) return;
+    if (_queuedRequests >= _maxQueuedRequests) {
+      _reportError(
+        StateError('TTS request queue is full.'),
+        StackTrace.current,
+      );
+      return;
+    }
+
+    _queuedRequests++;
+    _ipcEventTail = _ipcEventTail
+        .then((_) => _handleTtsRequest(packet))
         .catchError((Object error, StackTrace stack) {
           _reportError(error, stack);
-        });
+        })
+        .whenComplete(() => _queuedRequests--);
   }
 
-  Future<void> _handleAudioEvent(GipPacket packet) async {
-    switch (packet.type) {
-      case GipMessage.audioStart:
-        final format = packet.json();
-        final codec = format['codec'];
-        final sampleRate = format['sample_rate'];
-        final channels = format['channels'];
-        final bitsPerSample = format['bits_per_sample'];
-        if (codec != 'pcm_s16le' ||
-            sampleRate is! int ||
-            channels is! int ||
-            bitsPerSample != 16) {
-          throw FormatException('Unsupported TTS audio format: $format');
-        }
+  Future<void> _handleTtsRequest(GipPacket packet) async {
+    if (_disposed) return;
+    final request = packet.json();
+    final rawText = request['text'];
+    if (rawText is! String || rawText.trim().isEmpty) {
+      throw const FormatException('TTS request text is empty or invalid.');
+    }
+    if (rawText.length > _maxTextLength) {
+      throw FormatException(
+        'TTS request text exceeds $_maxTextLength characters.',
+      );
+    }
 
-        final previous = _players.remove(packet.streamId);
-        if (previous != null) {
-          await _disposePlayer(previous);
-        }
-        final player = await AudioStreamPlayer.create(
-          sampleRate: sampleRate,
-          channels: channels,
-          format: PcmFormat.s16le,
+    final utteranceId = '${packet.streamId}-${++_nextUtteranceId}';
+    final text = rawText.trim();
+    _utteranceText[utteranceId] = text;
+    try {
+      await _ttsMethods.invokeMethod<void>('speak', {
+        'text': text,
+        'utteranceId': utteranceId,
+      });
+    } catch (_) {
+      _utteranceText.remove(utteranceId);
+      rethrow;
+    }
+  }
+
+  void _onNativeEvent(dynamic event) {
+    if (_disposed) return;
+    if (event is! Map) {
+      _reportError(
+        const FormatException('Invalid native TTS event.'),
+        StackTrace.current,
+      );
+      return;
+    }
+
+    final type = event['type'];
+    final utteranceId = event['utteranceId'];
+    if (type is! String || utteranceId is! String) {
+      _reportError(
+        const FormatException('Native TTS event is missing its type or ID.'),
+        StackTrace.current,
+      );
+      return;
+    }
+
+    switch (type) {
+      case 'start':
+        if (!_utteranceText.containsKey(utteranceId)) return;
+        _activeUtteranceId = utteranceId;
+        visualState.value = TtsVisualState(speaking: true);
+        break;
+      case 'word':
+        if (_activeUtteranceId != utteranceId) return;
+        final start = event['start'];
+        final end = event['end'];
+        final text = _utteranceText[utteranceId];
+        if (text == null || start is! int || end is! int) return;
+        final wordStart = start.clamp(0, text.length).toInt();
+        final wordEnd = end.clamp(wordStart, text.length).toInt();
+        visualState.value = TtsVisualState(
+          text: text.substring(0, wordEnd),
+          wordStart: wordStart,
+          wordEnd: wordEnd,
+          amplitude: visualState.value.amplitude,
+          speaking: true,
         );
-        if (_disposed) {
-          await player.dispose();
-          return;
-        }
-        _players[packet.streamId] = player;
-        await player.play();
         break;
-      case GipMessage.audioPcm:
-        final player = _players[packet.streamId];
-        if (player == null) {
-          throw StateError(
-            'Received TTS PCM before audio start for stream '
-            '${packet.streamId}.',
+      case 'amplitude':
+        if (_activeUtteranceId != utteranceId) return;
+        final amplitude = event['value'];
+        if (amplitude is! num) return;
+        visualState.value = TtsVisualState(
+          text: visualState.value.text,
+          wordStart: visualState.value.wordStart,
+          wordEnd: visualState.value.wordEnd,
+          amplitude: amplitude.toDouble().clamp(0.0, 1.0),
+          speaking: visualState.value.speaking,
+        );
+        break;
+      case 'done':
+        final text = _utteranceText.remove(utteranceId);
+        if (_activeUtteranceId == utteranceId) {
+          _activeUtteranceId = null;
+          visualState.value = TtsVisualState(
+            text: text ?? visualState.value.text,
           );
         }
-        await player.feed(packet.data);
         break;
-      case GipMessage.audioEnd:
-        final result = packet.json();
-        if (result['ok'] == false) {
-          _reportError(
-            StateError(
-              'TTS synthesis failed: ${result['error'] ?? 'unknown error'}',
-            ),
-            StackTrace.current,
-          );
+      case 'error':
+        final message = event['message'] as String? ?? 'Android TTS failed.';
+        _utteranceText.remove(utteranceId);
+        if (_activeUtteranceId == utteranceId) {
+          _activeUtteranceId = null;
+          visualState.value = TtsVisualState(text: visualState.value.text);
         }
-        final player = _players[packet.streamId];
-        if (player == null) {
-          throw StateError(
-            'Received TTS audio end without audio start for stream '
-            '${packet.streamId}.',
-          );
-        }
-        unawaited(_finishPlayback(packet.streamId, player));
+        _reportError(StateError(message), StackTrace.current);
         break;
-    }
-  }
-
-  Future<void> _finishPlayback(int streamId, AudioStreamPlayer player) async {
-    try {
-      await player.endOfStream();
-    } catch (error, stack) {
-      _reportError(error, stack);
-    } finally {
-      if (identical(_players[streamId], player)) {
-        _players.remove(streamId);
-      }
-      await _disposePlayer(player);
-    }
-  }
-
-  Future<void> _disposePlayer(AudioStreamPlayer player) async {
-    try {
-      await player.stop();
-    } catch (error, stack) {
-      _reportError(error, stack);
-    }
-    try {
-      await player.dispose();
-    } catch (error, stack) {
-      _reportError(error, stack);
+      case 'stopped':
+        _utteranceText.remove(utteranceId);
+        if (_activeUtteranceId == utteranceId) {
+          _activeUtteranceId = null;
+          visualState.value = TtsVisualState(text: visualState.value.text);
+        }
+        break;
     }
   }
 
@@ -224,20 +297,29 @@ class TtsIpcService {
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
-    _retryTimer?.cancel();
-    _retryTimer = null;
-    await _connectTask;
-    for (final subscription in _subscriptions) {
-      await subscription.cancel();
-    }
-    _subscriptions.clear();
-    await _audioEventTail;
 
-    final players = _players.values.toList();
-    _players.clear();
-    for (final player in players) {
-      await _disposePlayer(player);
+    await _unixTtsSubscription?.cancel();
+    _unixTtsSubscription = null;
+    await _tcpAcceptSubscription?.cancel();
+    _tcpAcceptSubscription = null;
+    await _tcpServer?.close();
+    _tcpServer = null;
+    for (final client in _tcpClients.toList()) {
+      await _disposeTcpClient(client);
+    }
+    await _nativeSubscription?.cancel();
+    _nativeSubscription = null;
+    await _ipcEventTail;
+    if (Platform.isAndroid) {
+      try {
+        await _ttsMethods.invokeMethod<void>('stop');
+      } catch (error, stack) {
+        _reportError(error, stack);
+      }
     }
     await disposeCobraIpc();
+    visualState.dispose();
   }
 }
+
+final TtsIpcService ttsIpcService = TtsIpcService();

@@ -36,13 +36,7 @@ class CobraService {
       StreamController<GipPacket>.broadcast();
   final StreamController<GipPacket> _ptyOutput =
       StreamController<GipPacket>.broadcast();
-  final StreamController<GipPacket> _audioStart =
-      StreamController<GipPacket>.broadcast();
-  final StreamController<GipPacket> _audioPcm =
-      StreamController<GipPacket>.broadcast();
-  final StreamController<GipPacket> _audioRms =
-      StreamController<GipPacket>.broadcast();
-  final StreamController<GipPacket> _audioEnd =
+  final StreamController<GipPacket> _ttsRequests =
       StreamController<GipPacket>.broadcast();
   final StreamController<Object> _errors = StreamController<Object>.broadcast();
 
@@ -60,10 +54,7 @@ class CobraService {
   Stream<GipPacket> get packets => _allPackets.stream;
   Stream<GipPacket> get onAndroidEvent => _androidEvents.stream;
   Stream<GipPacket> get onPtyOutput => _ptyOutput.stream;
-  Stream<GipPacket> get onAudioStart => _audioStart.stream;
-  Stream<GipPacket> get onAudioPcm => _audioPcm.stream;
-  Stream<GipPacket> get onAudioRms => _audioRms.stream;
-  Stream<GipPacket> get onAudioEnd => _audioEnd.stream;
+  Stream<GipPacket> get onTtsRequest => _ttsRequests.stream;
   Stream<Object> get errors => _errors.stream;
 
   /// Connect to the GIP v1 Unix-domain stream socket.
@@ -116,7 +107,6 @@ class CobraService {
       'android',
       'tty',
       'tts',
-      'audio',
       'custom',
     ],
     Duration timeout = const Duration(seconds: 5),
@@ -309,10 +299,6 @@ class CobraService {
     );
   }
 
-  Future<void> stopTts(int streamId) {
-    return send(GipPacket(type: GipMessage.audioStop, streamId: streamId));
-  }
-
   void registerCustomReceiver(String name, CobraPacketHandler handler) {
     if (name.isEmpty) throw ArgumentError.value(name, 'name');
     _customReceivers[name] = handler;
@@ -374,7 +360,7 @@ class CobraService {
               value: {
                 'protocol_version': gipProtocolVersion,
                 'server': 'ghost-flutter',
-                'capabilities': ['tty', 'tts', 'audio', 'custom'],
+                'capabilities': ['tty', 'tts', 'custom'],
               },
             ),
           ).catchError((Object error) {
@@ -393,17 +379,8 @@ class CobraService {
       case GipMessage.ttyOutput:
         _ptyOutput.add(packet);
         break;
-      case GipMessage.audioStart:
-        _audioStart.add(packet);
-        break;
-      case GipMessage.audioPcm:
-        _audioPcm.add(packet);
-        break;
-      case GipMessage.audioRms:
-        _audioRms.add(packet);
-        break;
-      case GipMessage.audioEnd:
-        _audioEnd.add(packet);
+      case GipMessage.ttsRequest:
+        _ttsRequests.add(packet);
         break;
       case GipMessage.extension:
         _dispatchCustom(packet);
@@ -453,10 +430,7 @@ class CobraService {
     await _allPackets.close();
     await _androidEvents.close();
     await _ptyOutput.close();
-    await _audioStart.close();
-    await _audioPcm.close();
-    await _audioRms.close();
-    await _audioEnd.close();
+    await _ttsRequests.close();
     await _errors.close();
   }
 }
@@ -474,6 +448,7 @@ class CobraIpcHost {
 
   String? get socketPath => _socketPath;
   bool get hasClient => cobra.isConnected;
+  Stream<GipPacket> get onTtsRequest => cobra.onTtsRequest;
 
   Future<String> start() async {
     if (Platform.isWindows) return '';
@@ -542,8 +517,7 @@ class CobraIpcHost {
   }
 }
 
-/// Shared service and host. Use these from the rest of the Flutter app.
-final CobraService cobra = CobraService();
+/// Shared Unix IPC host. Use this from the rest of the Flutter app.
 final CobraService _terminalCobra = CobraService();
 final CobraIpcHost cobraIpcHost = CobraIpcHost(_terminalCobra);
 
@@ -580,7 +554,7 @@ class IPCHelper {
     if (socketPath.isNotEmpty) {
       env['COBRA_SOCK'] = socketPath;
     }
-    env['GHOST_TTS_SOCK'] = '$homeDirectory/cobra.sock';
+    env.remove('GHOST_TTS_SOCK');
 
     return Pty.start(
       path,
@@ -594,17 +568,6 @@ class IPCHelper {
 
 final IPCHelper ipcHelper = IPCHelper();
 
-/// Convenience TTS request. Supply a non-zero stream ID if you need to stop
-/// this exact utterance later; otherwise CobraService allocates one internally.
-Future<void> speakTts({
-  required String text,
-  String? voice,
-  int streamId = 0,
-}) => cobra.sendTtsRequest(text: text, voice: voice, streamId: streamId);
-
-/// Stop an utterance when you already know its stream ID.
-Future<void> stopTts(int streamId) => cobra.stopTts(streamId);
-
 /// Wait until the Go process has connected to Flutter's socket.
 Future<void> waitForCobraClient({
   Duration timeout = const Duration(seconds: 20),
@@ -613,6 +576,5 @@ Future<void> waitForCobraClient({
 /// Shut down the listener and GIP connection. Call when the owner is disposed.
 Future<void> disposeCobraIpc() async {
   await cobraIpcHost.closeServer();
-  await cobra.dispose();
   await _terminalCobra.dispose();
 }
