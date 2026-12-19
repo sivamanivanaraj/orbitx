@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -27,14 +28,13 @@ class Xterm extends StatefulWidget {
 }
 
 class _XtermState extends State<Xterm> with SingleTickerProviderStateMixin {
-  static const _androidShellConfig = r'''
-. /system/etc/mkshrc
-export PATH="$HOME/bin:$PATH"
-PS1='$(case "$PWD" in "$HOME") printf "~";; "$HOME"/*) printf "~%s" "${PWD#"$HOME"}";; *) printf "%s" "$PWD";; esac) \$ '
-''';
-
   late final AnimationController _controller;
   late final String _homeDirectory;
+  StreamSubscription<Uint8List>? _cobraOutputSubscription;
+  StreamSubscription<int>? _cobraExitSubscription;
+  StreamSubscription<Object>? _cobraErrorSubscription;
+  CobraService? _cobraService;
+  PtySession? _cobraSession;
 
   final terminal = Terminal(maxLines: 10000);
 
@@ -52,8 +52,12 @@ PS1='$(case "$PWD" in "$HOME") printf "~";; "$HOME"/*) printf "~%s" "${PWD#"$HOM
     )..repeat();
     WidgetsBinding.instance.endOfFrame.then((_) async {
       if (!mounted) return;
-      await _createHomeDirectory();
-      if (mounted) _startPty();
+      if (Platform.isAndroid) {
+        _startAndroidPty();
+      } else {
+        await _createHomeDirectory();
+        if (mounted) _startLocalPty();
+      }
     });
   }
 
@@ -62,15 +66,77 @@ PS1='$(case "$PWD" in "$HOME") printf "~";; "$HOME"/*) printf "~%s" "${PWD#"$HOM
     if (!await homeDir.exists()) {
       await homeDir.create(recursive: true);
     }
-    if (Platform.isAndroid) {
-      await Directory('$_homeDirectory/bin').create(recursive: true);
-      await File(
-        '$_homeDirectory/.orbitx-mkshrc',
-      ).writeAsString(_androidShellConfig);
+  }
+
+  Future<void> _startAndroidPty() async {
+    try {
+      final service = await connectCobraApi();
+      _cobraService = service;
+      _cobraErrorSubscription = service.errors.listen((error) {
+        if (mounted) {
+          terminal.write('\r\nCobra API error: $error\r\n');
+        }
+      });
+      final session = await service.openPty(
+        shell: '/system/bin/sh',
+        columns: terminal.viewWidth > 0 ? terminal.viewWidth : 80,
+        rows: terminal.viewHeight > 0 ? terminal.viewHeight : 25,
+      );
+      if (!mounted) {
+        await service.closePty(session.streamId);
+        return;
+      }
+      _cobraSession = session;
+      _cobraOutputSubscription = session.output.listen(
+        (bytes) => terminal.write(utf8.decode(bytes, allowMalformed: true)),
+        onError: (Object error) {
+          if (mounted) terminal.write('\r\nCobra API output error: $error\r\n');
+        },
+      );
+      _cobraExitSubscription = session.exitCode.listen((code) {
+        if (mounted) {
+          terminal.write('\r\nthe process exited with exit code $code\r\n');
+        }
+      });
+      terminal.onOutput = (data) {
+        unawaited(_writeCobraInput(service, session.streamId, data));
+      };
+      terminal.onResize = (columns, rows, _, _) {
+        unawaited(_resizeCobraPty(service, session.streamId, columns, rows));
+      };
+    } catch (error) {
+      if (mounted) {
+        terminal.write('\r\nUnable to start Cobra API terminal: $error\r\n');
+      }
     }
   }
 
-  void _startPty() {
+  Future<void> _writeCobraInput(
+    CobraService service,
+    int streamId,
+    String data,
+  ) async {
+    try {
+      await service.writePty(streamId, utf8.encode(data));
+    } catch (error) {
+      if (mounted) terminal.write('\r\nTerminal input failed: $error\r\n');
+    }
+  }
+
+  Future<void> _resizeCobraPty(
+    CobraService service,
+    int streamId,
+    int columns,
+    int rows,
+  ) async {
+    try {
+      await service.resizePty(streamId, columns: columns, rows: rows);
+    } catch (error) {
+      if (mounted) terminal.write('\r\nTerminal resize failed: $error\r\n');
+    }
+  }
+
+  void _startLocalPty() {
     ipcHelper
         .start(
           shell,
@@ -114,6 +180,14 @@ PS1='$(case "$PWD" in "$HOME") printf "~";; "$HOME"/*) printf "~%s" "${PWD#"$HOM
 
   @override
   void dispose() {
+    _cobraOutputSubscription?.cancel();
+    _cobraExitSubscription?.cancel();
+    _cobraErrorSubscription?.cancel();
+    final service = _cobraService;
+    final session = _cobraSession;
+    if (service != null && session != null) {
+      unawaited(service.closePty(session.streamId));
+    }
     _controller.dispose();
     super.dispose();
   }

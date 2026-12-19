@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter_pty/flutter_pty.dart';
+import 'package:flutter/services.dart';
 import 'package:orbitx/ipc/ghost_ipc.dart';
 
 // GIP packet and receiver definitions are included in this file.
@@ -15,11 +15,31 @@ class CobraException implements Exception {
   String toString() => 'CobraException: $message';
 }
 
+typedef CobraCommandHandler =
+    FutureOr<Map<String, dynamic>> Function(Map<String, dynamic> command);
+
 class PtySession {
-  const PtySession({required this.streamId, this.processId});
+  const PtySession({
+    required this.streamId,
+    required this.output,
+    required this.exitCode,
+    this.processId,
+  });
 
   final int streamId;
   final int? processId;
+  final Stream<Uint8List> output;
+  final Stream<int> exitCode;
+}
+
+class _PtyEventStreams {
+  final output = StreamController<Uint8List>();
+  final exitCode = StreamController<int>();
+
+  Future<void> close() async {
+    await output.close();
+    await exitCode.close();
+  }
 }
 
 class CobraService {
@@ -36,13 +56,19 @@ class CobraService {
       StreamController<GipPacket>.broadcast();
   final StreamController<GipPacket> _ptyOutput =
       StreamController<GipPacket>.broadcast();
+  final StreamController<GipPacket> _processEvents =
+      StreamController<GipPacket>.broadcast();
   final StreamController<GipPacket> _ttsRequests =
       StreamController<GipPacket>.broadcast();
   final StreamController<Object> _errors = StreamController<Object>.broadcast();
+  final StreamController<void> _disconnections =
+      StreamController<void>.broadcast();
 
   final Map<int, Completer<GipPacket>> _pending = {};
+  final Map<int, _PtyEventStreams> _ptyStreams = {};
   final Map<String, CobraPacketHandler> _customReceivers = {};
   final Map<int, int> _outgoingSequences = {};
+  CobraCommandHandler? _commandHandler;
 
   Future<void> _writeTail = Future<void>.value();
   int _nextRequestId = 1;
@@ -54,8 +80,14 @@ class CobraService {
   Stream<GipPacket> get packets => _allPackets.stream;
   Stream<GipPacket> get onAndroidEvent => _androidEvents.stream;
   Stream<GipPacket> get onPtyOutput => _ptyOutput.stream;
+  Stream<GipPacket> get onProcessEvent => _processEvents.stream;
   Stream<GipPacket> get onTtsRequest => _ttsRequests.stream;
   Stream<Object> get errors => _errors.stream;
+  Stream<void> get onDisconnected => _disconnections.stream;
+
+  void setCommandHandler(CobraCommandHandler handler) {
+    _commandHandler = handler;
+  }
 
   /// Connect to the GIP v1 Unix-domain stream socket.
   ///
@@ -68,6 +100,36 @@ class CobraService {
     final address = InternetAddress(socketPath, type: InternetAddressType.unix);
     final socket = await Socket.connect(address, 0);
     attachSocket(socket);
+  }
+
+  /// Connects to the authenticated Cobra API loopback endpoint.
+  Future<void> connectTcp({
+    required String host,
+    required int port,
+    required String authToken,
+    String client = 'orbitx',
+  }) async {
+    if (_disposed) throw CobraException('service is disposed');
+    if (_socket != null) throw CobraException('already connected');
+    if (authToken.isEmpty) throw ArgumentError.value(authToken, 'authToken');
+
+    final socket = await Socket.connect(
+      host,
+      port,
+      timeout: const Duration(seconds: 5),
+    );
+    attachSocket(socket);
+    try {
+      await hello(
+        client: client,
+        clientVersion: '1.0.0',
+        authToken: authToken,
+        capabilities: const ['android', 'tty', 'tts', 'process'],
+      );
+    } catch (_) {
+      await disconnect();
+      rethrow;
+    }
   }
 
   /// Attach an already accepted socket. Use this when Flutter owns the
@@ -90,10 +152,12 @@ class CobraService {
         _errors.add(error);
         _failPending(error);
         _socket = null;
+        _disconnections.add(null);
       },
       onDone: () {
         _socket = null;
         _failPending(CobraException('socket disconnected'));
+        _disconnections.add(null);
       },
       cancelOnError: true,
     );
@@ -103,12 +167,8 @@ class CobraService {
   Future<GipPacket> hello({
     String client = 'ghost-flutter',
     String clientVersion = '1.0.0',
-    List<String> capabilities = const [
-      'android',
-      'tty',
-      'tts',
-      'custom',
-    ],
+    String? authToken,
+    List<String> capabilities = const ['android', 'tty', 'tts', 'custom'],
     Duration timeout = const Duration(seconds: 5),
   }) {
     return request(
@@ -117,6 +177,7 @@ class CobraService {
         'client': client,
         'client_version': clientVersion,
         'capabilities': capabilities,
+        'auth_token': ?authToken,
       },
       expectedType: GipMessage.welcome,
       timeout: timeout,
@@ -209,20 +270,60 @@ class CobraService {
     }
   }
 
-  /// Send a command to the Kotlin Android peer through the Go broker.
-  /// This is socket IPC, not a Flutter Platform Channel. Kotlin must implement
-  /// the matching command handler and reply with MsgResponse.
+  /// Send a native Android operation through Cobra API to OrbitX's
+  /// registered platform-channel handler.
   Future<Map<String, dynamic>> invokeAndroid({
+    required String operation,
+    Map<String, dynamic> arguments = const {},
+    Duration timeout = const Duration(seconds: 10),
+  }) {
+    return invokeNative(
+      target: 'android',
+      operation: operation,
+      arguments: arguments,
+      timeout: timeout,
+    );
+  }
+
+  Future<Map<String, dynamic>> invokeInstalledApps({
+    required String operation,
+    Map<String, dynamic> arguments = const {},
+    Duration timeout = const Duration(seconds: 10),
+  }) {
+    return invokeNative(
+      target: 'installed_apps',
+      operation: operation,
+      arguments: arguments,
+      timeout: timeout,
+    );
+  }
+
+  Future<Map<String, dynamic>> invokeNative({
+    required String target,
     required String operation,
     Map<String, dynamic> arguments = const {},
     Duration timeout = const Duration(seconds: 10),
   }) async {
     final response = await request(
       type: GipMessage.command,
+      json: {'target': target, 'operation': operation, 'arguments': arguments},
+      expectedType: GipMessage.response,
+      timeout: timeout,
+    );
+    return response.json();
+  }
+
+  Future<Map<String, dynamic>> executeShellCommand(
+    String command, {
+    String? workingDirectory,
+    Duration timeout = const Duration(seconds: 65),
+  }) async {
+    final response = await request(
+      type: GipMessage.command,
       json: {
-        'target': 'android',
-        'operation': operation,
-        'arguments': arguments,
+        'operation': 'execute',
+        'command': command,
+        'working_directory': ?workingDirectory,
       },
       expectedType: GipMessage.response,
       timeout: timeout,
@@ -238,23 +339,33 @@ class CobraService {
     Map<String, String> environment = const {},
   }) async {
     final streamId = _allocateStreamId();
-    final response = await request(
-      type: GipMessage.ttyOpen,
-      streamId: streamId,
-      json: {
-        'shell': shell,
-        'columns': columns,
-        'rows': rows,
-        'working_directory': ?workingDirectory,
-        'environment': environment,
-      },
-      expectedType: GipMessage.response,
-    );
-    final body = response.json();
-    return PtySession(
-      streamId: streamId,
-      processId: body['process_id'] as int?,
-    );
+    final streams = _PtyEventStreams();
+    _ptyStreams[streamId] = streams;
+    try {
+      final response = await request(
+        type: GipMessage.ttyOpen,
+        streamId: streamId,
+        json: {
+          'shell': shell,
+          'columns': columns,
+          'rows': rows,
+          'working_directory': ?workingDirectory,
+          'environment': environment,
+        },
+        expectedType: GipMessage.response,
+      );
+      final body = response.json();
+      return PtySession(
+        streamId: streamId,
+        processId: body['process_id'] as int?,
+        output: streams.output.stream,
+        exitCode: streams.exitCode.stream,
+      );
+    } catch (_) {
+      _ptyStreams.remove(streamId);
+      await streams.close();
+      rethrow;
+    }
   }
 
   Future<void> writePty(int streamId, List<int> bytes) {
@@ -282,7 +393,9 @@ class CobraService {
   }
 
   Future<void> closePty(int streamId) {
-    return send(GipPacket(type: GipMessage.ttyClose, streamId: streamId));
+    return send(
+      GipPacket(type: GipMessage.ttyClose, streamId: streamId),
+    ).whenComplete(() => _closePtyStreams(streamId));
   }
 
   Future<void> sendTtsRequest({
@@ -339,6 +452,11 @@ class CobraService {
   void _dispatch(GipPacket packet) {
     _allPackets.add(packet);
 
+    if (packet.type == GipMessage.command) {
+      unawaited(_replyToCommand(packet));
+      return;
+    }
+
     if (packet.requestId != 0) {
       final pending = _pending[packet.requestId];
       if (pending != null && !pending.isCompleted) {
@@ -372,11 +490,11 @@ class CobraService {
         _androidEvents.add(packet);
         break;
       case GipMessage.processEvent:
-        // Process lifecycle events remain available on the general packets
-        // stream; applications can filter them without conflating them with
-        // Android system events.
+        _processEvents.add(packet);
+        _dispatchProcessEvent(packet);
         break;
       case GipMessage.ttyOutput:
+        _ptyStreams[packet.streamId]?.output.add(packet.data);
         _ptyOutput.add(packet);
         break;
       case GipMessage.ttsRequest:
@@ -385,6 +503,57 @@ class CobraService {
       case GipMessage.extension:
         _dispatchCustom(packet);
         break;
+      case GipMessage.error:
+        try {
+          final error = packet.json();
+          _errors.add(
+            CobraException(
+              '${error['code'] ?? 'COBRA_ERROR'}: '
+              '${error['message'] ?? 'Cobra API request failed.'}',
+            ),
+          );
+        } catch (error) {
+          _errors.add(error);
+        }
+        break;
+    }
+  }
+
+  Future<void> _replyToCommand(GipPacket packet) async {
+    try {
+      final handler = _commandHandler;
+      if (handler == null) {
+        throw CobraException('no Android command handler is registered');
+      }
+      final command = packet.json();
+      final response = await handler(command);
+      await send(
+        GipPacket.json(
+          type: GipMessage.response,
+          flags: GipFlags.response,
+          requestId: packet.requestId,
+          streamId: packet.streamId,
+          value: response,
+        ),
+      );
+    } catch (error) {
+      _errors.add(error);
+      try {
+        await send(
+          GipPacket.json(
+            type: GipMessage.error,
+            flags: GipFlags.response | GipFlags.error,
+            requestId: packet.requestId,
+            streamId: packet.streamId,
+            value: {
+              'code': 'ANDROID_COMMAND_FAILED',
+              'message': error.toString(),
+            },
+          ),
+        );
+      } catch (sendError) {
+        _errors.add(sendError);
+      }
     }
   }
 
@@ -402,6 +571,30 @@ class CobraService {
     }
   }
 
+  void _dispatchProcessEvent(GipPacket packet) {
+    try {
+      final event = packet.json();
+      if (event['event'] != 'exit') return;
+      final rawExitCode = event['exit_code'];
+      if (rawExitCode is! int) {
+        throw const FormatException(
+          'Process exit event has no integer exit code.',
+        );
+      }
+      final streams = _ptyStreams.remove(packet.streamId);
+      if (streams == null) return;
+      streams.exitCode.add(rawExitCode);
+      unawaited(streams.close());
+    } catch (error) {
+      _errors.add(error);
+    }
+  }
+
+  void _closePtyStreams(int streamId) {
+    final streams = _ptyStreams.remove(streamId);
+    if (streams != null) unawaited(streams.close());
+  }
+
   int _allocateStreamId() {
     final id = _nextStreamId++;
     if (_nextStreamId > 0xffffffff) _nextStreamId = 1;
@@ -413,6 +606,9 @@ class CobraService {
       if (!completer.isCompleted) completer.completeError(error);
     }
     _pending.clear();
+    for (final streamId in _ptyStreams.keys.toList()) {
+      _closePtyStreams(streamId);
+    }
   }
 
   Future<void> disconnect() async {
@@ -430,9 +626,134 @@ class CobraService {
     await _allPackets.close();
     await _androidEvents.close();
     await _ptyOutput.close();
+    await _processEvents.close();
     await _ttsRequests.close();
     await _errors.close();
+    await _disconnections.close();
   }
+}
+
+const MethodChannel _cobraApiMethods = MethodChannel('orbitx/cobra_api');
+const MethodChannel _androidNativeMethods = MethodChannel(
+  'com.home.vpn/permission',
+);
+const MethodChannel _installedAppsNativeMethods = MethodChannel(
+  'orbitx/installed_apps',
+);
+final CobraService cobraApiService = CobraService();
+Future<CobraService>? _cobraApiConnection;
+
+Future<CobraService> connectCobraApi() {
+  if (!Platform.isAndroid) {
+    return Future.error(
+      UnsupportedError('Cobra API is only available on Android.'),
+    );
+  }
+  if (cobraApiService.isConnected) return Future.value(cobraApiService);
+  return _cobraApiConnection ??= _connectCobraApi().whenComplete(() {
+    _cobraApiConnection = null;
+  });
+}
+
+Future<T?> invokeCobraApiAndroid<T>(
+  String operation, {
+  Map<String, dynamic> arguments = const {},
+  Duration timeout = const Duration(seconds: 10),
+}) async {
+  final service = await connectCobraApi();
+  final response = await service.invokeAndroid(
+    operation: operation,
+    arguments: arguments,
+    timeout: timeout,
+  );
+  final value = response['result'];
+  if (value == null) return null;
+  if (value is! T) {
+    throw CobraException(
+      'Android operation $operation returned an unexpected result type.',
+    );
+  }
+  return value;
+}
+
+Future<T?> invokeCobraApiInstalledApps<T>(
+  String operation, {
+  Map<String, dynamic> arguments = const {},
+}) async {
+  final service = await connectCobraApi();
+  final response = await service.invokeInstalledApps(
+    operation: operation,
+    arguments: arguments,
+  );
+  final value = response['result'];
+  if (value == null) return null;
+  if (value is! T) {
+    throw CobraException(
+      'Installed-app operation $operation returned an unexpected result type.',
+    );
+  }
+  return value;
+}
+
+Future<CobraService> _connectCobraApi() async {
+  final session = await _cobraApiMethods.invokeMapMethod<String, dynamic>(
+    'connect',
+  );
+  final port = session?['port'];
+  final token = session?['token'];
+  if (port is! int || token is! String || token.isEmpty) {
+    throw CobraException('Cobra API returned an invalid IPC session.');
+  }
+  cobraApiService.setCommandHandler(_handleCobraAndroidCommand);
+  await cobraApiService.connectTcp(
+    host: '127.0.0.1',
+    port: port,
+    authToken: token,
+  );
+  return cobraApiService;
+}
+
+Future<Map<String, dynamic>> _handleCobraAndroidCommand(
+  Map<String, dynamic> command,
+) async {
+  const androidOperations = {
+    'requestPermission',
+    'stopService',
+    'startFrps',
+    'stopFrps',
+    'startFrpc',
+    'stopFrpc',
+    'isFrpsRunning',
+    'isFrpcRunning',
+    'checkPort',
+    'addAllowedApp',
+    'removeAllowedApp',
+  };
+  const installedAppsOperations = {'getApps', 'getIcon', 'launch', 'uninstall'};
+  final target = command['target'];
+  final operation = command['operation'];
+  if (operation is! String) {
+    throw const FormatException('Android command operation must be a string.');
+  }
+  final rawArguments = command['arguments'];
+  if (rawArguments != null && rawArguments is! Map<String, dynamic>) {
+    throw const FormatException('Android command arguments must be an object.');
+  }
+  final arguments = rawArguments ?? const <String, dynamic>{};
+  final MethodChannel channel;
+  if (target == 'android' && androidOperations.contains(operation)) {
+    channel = _androidNativeMethods;
+  } else if (target == 'installed_apps' &&
+      installedAppsOperations.contains(operation)) {
+    channel = _installedAppsNativeMethods;
+  } else {
+    throw CobraException('unsupported Android operation: $target.$operation');
+  }
+  final result = await channel.invokeMethod<Object?>(operation, arguments);
+  if (result is Uint8List) {
+    return {'result_base64': base64Encode(result)};
+  }
+  return {'result': result};
 }
 
 /// Flutter owns and listens on this Unix-domain socket. The Go process is the

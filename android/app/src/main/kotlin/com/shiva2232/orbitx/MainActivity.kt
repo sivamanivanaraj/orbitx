@@ -2,12 +2,16 @@ package com.shiva2232.orbitx
 
 import android.app.KeyguardManager
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.ServiceConnection
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.IBinder
 import android.util.Log
 import android.view.View
 import android.view.WindowInsets
@@ -24,9 +28,10 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import frpwrapper.Frpwrapper
-import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.Message
+import android.os.Messenger
 import kotlin.concurrent.thread
 import kotlinx.coroutines.cancel
 import android.view.WindowManager
@@ -220,6 +225,13 @@ class MainActivity : FlutterActivity() {
                     }
                 },
             )
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, COBRA_API_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "connect" -> startCobraApiSession(result)
+                    else -> result.notImplemented()
+                }
+            }
         methodChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, LOG_CHANNEL)
             .setStreamHandler(
@@ -340,6 +352,107 @@ class MainActivity : FlutterActivity() {
         try { unregisterReceiver(connectionReceiver) } catch (e: Exception) {}
         try { unregisterReceiver(connectionLostReceiver) } catch (e: Exception) {}
         try { unregisterReceiver(startFailedReceiver) } catch (e: Exception) {}
+    }
+
+    private fun startCobraApiSession(result: MethodChannel.Result) {
+        val serviceIntent = Intent().setComponent(
+            ComponentName(COBRA_API_PACKAGE, COBRA_API_SERVICE),
+        )
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(serviceIntent)
+            } else {
+                startService(serviceIntent)
+            }
+        } catch (error: Exception) {
+            result.error("COBRA_API_START_FAILED", error.message, null)
+            return
+        }
+
+        var completed = false
+        lateinit var serviceConnection: ServiceConnection
+        val timeoutHandler = Handler(mainLooper)
+        val replyMessenger = Messenger(
+            Handler(mainLooper) { message ->
+                if (completed) return@Handler true
+                completed = true
+                timeoutHandler.removeCallbacksAndMessages(null)
+                when (message.what) {
+                    MSG_COBRA_API_SESSION_READY -> {
+                        val data = message.data
+                        result.success(
+                            mapOf(
+                                "port" to data.getInt("port"),
+                                "token" to data.getString("token"),
+                            ),
+                        )
+                    }
+                    else -> result.error(
+                        "COBRA_API_AUTH_FAILED",
+                        message.data.getString("message") ?: "Cobra API rejected the connection.",
+                        null,
+                    )
+                }
+                try {
+                    unbindService(serviceConnection)
+                } catch (_: IllegalArgumentException) {
+                }
+                true
+            },
+        )
+        serviceConnection = object : ServiceConnection {
+            override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+                if (binder == null || completed) return
+                try {
+                    val request = Message.obtain(null, MSG_COBRA_API_GET_SESSION)
+                    request.replyTo = replyMessenger
+                    Messenger(binder).send(request)
+                } catch (error: Exception) {
+                    if (!completed) {
+                        completed = true
+                        timeoutHandler.removeCallbacksAndMessages(null)
+                        result.error("COBRA_API_BIND_FAILED", error.message, null)
+                        try {
+                            unbindService(this)
+                        } catch (_: IllegalArgumentException) {
+                        }
+                    }
+                }
+            }
+
+            override fun onServiceDisconnected(name: ComponentName?) {
+                if (!completed) {
+                    completed = true
+                    timeoutHandler.removeCallbacksAndMessages(null)
+                    result.error(
+                        "COBRA_API_DISCONNECTED",
+                        "Cobra API service disconnected.",
+                        null,
+                    )
+                }
+            }
+        }
+
+        val bound = try {
+            bindService(serviceIntent, serviceConnection, Context.BIND_AUTO_CREATE)
+        } catch (error: Exception) {
+            result.error("COBRA_API_BIND_FAILED", error.message, null)
+            false
+        }
+        if (!bound) {
+            completed = true
+            result.error("COBRA_API_BIND_FAILED", "Could not bind to Cobra API.", null)
+            return
+        }
+        timeoutHandler.postDelayed({
+            if (completed) return@postDelayed
+            completed = true
+            result.error("COBRA_API_TIMEOUT", "Cobra API did not provide an IPC session.", null)
+            try {
+                unbindService(serviceConnection)
+            } catch (_: IllegalArgumentException) {
+            }
+        }, COBRA_API_BIND_TIMEOUT_MS)
     }
 
     private fun showTunnelConnectedToast() {
@@ -514,6 +627,14 @@ class MainActivity : FlutterActivity() {
     }
 
     companion object {
+        private const val COBRA_API_CHANNEL = "orbitx/cobra_api"
+        private const val COBRA_API_PACKAGE = "com.shiva2232.orbitx.cobraapi"
+        private const val COBRA_API_SERVICE =
+            "com.shiva2232.orbitx.cobraapi.CobraApiService"
+        private const val COBRA_API_BIND_TIMEOUT_MS = 10_000L
+        private const val MSG_COBRA_API_GET_SESSION = 1
+        private const val MSG_COBRA_API_SESSION_READY = 2
+
         private const val CHANNEL = "com.home.vpn/permission"
         private const val TTS_CHANNEL = "orbitx/tts"
         private const val TTS_EVENT_CHANNEL = "orbitx/tts_events"

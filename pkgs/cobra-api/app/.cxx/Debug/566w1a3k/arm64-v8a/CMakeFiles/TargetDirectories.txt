@@ -1,0 +1,3 @@
+C:/Users/vsiva/Documents/flutter/automotives/orbitx/pkgs/cobra-api/app/.cxx/Debug/566w1a3k/arm64-v8a/CMakeFiles/cobra_pty.dir
+C:/Users/vsiva/Documents/flutter/automotives/orbitx/pkgs/cobra-api/app/.cxx/Debug/566w1a3k/arm64-v8a/CMakeFiles/edit_cache.dir
+C:/Users/vsiva/Documents/flutter/automotives/orbitx/pkgs/cobra-api/app/.cxx/Debug/566w1a3k/arm64-v8a/CMakeFiles/rebuild_cache.dir

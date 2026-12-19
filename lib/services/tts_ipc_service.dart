@@ -24,35 +24,21 @@ class TtsVisualState {
   final bool speaking;
 }
 
-class _TcpTtsClient {
-  _TcpTtsClient(this.service);
-
-  final CobraService service;
-  final List<StreamSubscription<dynamic>> subscriptions = [];
-}
-
 class TtsIpcService {
   TtsIpcService();
 
-  static const int tcpPort = 8765;
-  static const int _maxTcpClients = 16;
   static const int _maxQueuedRequests = 32;
   static const int _maxTextLength = 8192;
-  static const int _maxTcpPayload = 64 * 1024;
   static const MethodChannel _ttsMethods = MethodChannel('orbitx/tts');
   static const EventChannel _ttsEvents = EventChannel('orbitx/tts_events');
 
   final ValueNotifier<TtsVisualState> visualState = ValueNotifier(
     const TtsVisualState(),
   );
-  final Set<_TcpTtsClient> _tcpClients = {};
   final Map<String, String> _utteranceText = {};
   Future<void> _ipcEventTail = Future<void>.value();
-  StreamSubscription<GipPacket>? _unixTtsSubscription;
+  StreamSubscription<GipPacket>? _cobraTtsSubscription;
   StreamSubscription<dynamic>? _nativeSubscription;
-  StreamSubscription<Socket>? _tcpAcceptSubscription;
-  ServerSocket? _tcpServer;
-  String? _unixSocketPath;
   String? _activeUtteranceId;
   int _nextUtteranceId = 0;
   int _queuedRequests = 0;
@@ -74,86 +60,43 @@ class TtsIpcService {
       _onNativeEvent,
       onError: (Object error, StackTrace stack) => _reportError(error, stack),
     );
-    _unixTtsSubscription = cobraIpcHost.onTtsRequest.listen(_enqueueTtsRequest);
-
     try {
-      _unixSocketPath = await startIpc();
+      _cobraTtsSubscription = cobraApiService.onTtsRequest.listen(
+        _enqueueTtsRequest,
+      );
+      unawaited(_maintainCobraConnection());
     } catch (error, stack) {
       _reportError(error, stack);
     }
+  }
 
-    try {
-      final server = await ServerSocket.bind(InternetAddress.anyIPv4, tcpPort);
-      if (_disposed) {
-        await server.close();
-        return;
+  Future<void> _maintainCobraConnection() async {
+    var retrySeconds = 1;
+    while (!_disposed) {
+      if (!cobraApiService.isConnected) {
+        try {
+          await connectCobraApi();
+          retrySeconds = 1;
+        } catch (error, stack) {
+          _reportError(error, stack);
+          await Future<void>.delayed(Duration(seconds: retrySeconds));
+          retrySeconds = (retrySeconds * 2).clamp(1, 30).toInt();
+          continue;
+        }
       }
-      _tcpServer = server;
-      _tcpAcceptSubscription = server.listen(
-        _acceptTcpClient,
-        onError: (Object error, StackTrace stack) => _reportError(error, stack),
-      );
-      developer.log(
-        'TTS GIP endpoints ready: Unix ${_unixSocketPath ?? "unavailable"}, '
-        'TCP 0.0.0.0:$tcpPort',
-        name: 'orbitx.tts_ipc',
-      );
-    } catch (error, stack) {
-      _reportError(error, stack);
-    }
-  }
 
-  void _acceptTcpClient(Socket socket) {
-    if (_disposed) {
-      socket.destroy();
-      return;
+      try {
+        await cobraApiService.onDisconnected.first.timeout(
+          const Duration(seconds: 30),
+        );
+        retrySeconds = 1;
+      } on TimeoutException {
+        // Check the connection periodically in case the socket state changed
+        // without delivering a stream event.
+      } catch (error, stack) {
+        if (!_disposed) _reportError(error, stack);
+      }
     }
-    if (_tcpClients.length >= _maxTcpClients) {
-      socket.destroy();
-      _reportError(
-        StateError('TTS TCP client limit reached.'),
-        StackTrace.current,
-      );
-      return;
-    }
-
-    final service = CobraService(maxPayload: _maxTcpPayload);
-    final client = _TcpTtsClient(service);
-    client.subscriptions
-      ..add(service.onTtsRequest.listen(_enqueueTtsRequest))
-      ..add(
-        service.errors.listen(
-          (error) => _reportError(error, StackTrace.current),
-        ),
-      );
-
-    _tcpClients.add(client);
-    try {
-      service.attachSocket(socket);
-    } catch (error, stack) {
-      _reportError(error, stack);
-      socket.destroy();
-      unawaited(_disposeTcpClient(client));
-      return;
-    }
-
-    unawaited(
-      socket.done.then<void>((_) => _disposeTcpClient(client)).catchError((
-        Object error,
-        StackTrace stack,
-      ) {
-        _reportError(error, stack);
-        return _disposeTcpClient(client);
-      }),
-    );
-  }
-
-  Future<void> _disposeTcpClient(_TcpTtsClient client) async {
-    if (!_tcpClients.remove(client)) return;
-    for (final subscription in client.subscriptions) {
-      await subscription.cancel();
-    }
-    await client.service.dispose();
   }
 
   void _enqueueTtsRequest(GipPacket packet) {
@@ -298,15 +241,8 @@ class TtsIpcService {
     if (_disposed) return;
     _disposed = true;
 
-    await _unixTtsSubscription?.cancel();
-    _unixTtsSubscription = null;
-    await _tcpAcceptSubscription?.cancel();
-    _tcpAcceptSubscription = null;
-    await _tcpServer?.close();
-    _tcpServer = null;
-    for (final client in _tcpClients.toList()) {
-      await _disposeTcpClient(client);
-    }
+    await _cobraTtsSubscription?.cancel();
+    _cobraTtsSubscription = null;
     await _nativeSubscription?.cancel();
     _nativeSubscription = null;
     await _ipcEventTail;
@@ -317,7 +253,7 @@ class TtsIpcService {
         _reportError(error, stack);
       }
     }
-    await disposeCobraIpc();
+    await cobraApiService.dispose();
     visualState.dispose();
   }
 }

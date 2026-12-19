@@ -20,9 +20,15 @@ func main() {
 }
 
 func run() error {
-	transport := flag.String("transport", "unix", "transport: unix or tcp")
+	defaultTransport := ""
+	if os.Getenv("COBRA_API_ADDR") != "" {
+		defaultTransport = "tcp"
+	}
+	transport := flag.String("transport", defaultTransport, "transport: unix or tcp")
 	socketPath := flag.String("socket", os.Getenv("COBRA_SOCK"), "Unix socket path")
-	tcpAddress := flag.String("tcp", "", "TCP address of the OrbitX app (host:8765)")
+	tcpAddress := flag.String("tcp", os.Getenv("COBRA_API_ADDR"), "TCP address of Cobra API (host:port)")
+	authToken := flag.String("token", os.Getenv("COBRA_API_TOKEN"), "Cobra API session token")
+	vpnPeer := flag.Bool("peer", false, "connect as the paired VPN peer (TCP only)")
 	flag.Usage = func() {
 		fmt.Fprintf(flag.CommandLine.Output(), "Usage: tts [options] <text>\n")
 		flag.PrintDefaults()
@@ -38,6 +44,16 @@ func run() error {
 	if *tcpAddress != "" {
 		selectedTransport = "tcp"
 	}
+	if selectedTransport == "" {
+		selectedTransport = "unix"
+	}
+	if *vpnPeer && selectedTransport != "tcp" {
+		return errors.New("--peer requires TCP transport")
+	}
+	clientName := "orbitx-tts"
+	if *vpnPeer {
+		clientName = "orbitx-peer"
+	}
 
 	var (
 		conn net.Conn
@@ -51,7 +67,10 @@ func run() error {
 		conn, err = net.DialTimeout("unix", *socketPath, 5*time.Second)
 	case "tcp":
 		if *tcpAddress == "" {
-			return errors.New("TCP address is required; use --tcp host:8765")
+			return errors.New("TCP address is required; use --tcp host:port or set COBRA_API_ADDR")
+		}
+		if !*vpnPeer && *authToken == "" {
+			return errors.New("Cobra API token is required; connect from a Cobra API shell or set COBRA_API_TOKEN")
 		}
 		conn, err = net.DialTimeout("tcp", *tcpAddress, 5*time.Second)
 	default:
@@ -65,14 +84,18 @@ func run() error {
 	if err := conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
 		return fmt.Errorf("set socket deadline: %w", err)
 	}
-	if err := sendTextRequest(conn, text); err != nil {
+	if err := sendTextRequestAs(conn, text, *authToken, clientName); err != nil {
 		return err
 	}
 	fmt.Println("TTS text request sent.")
 	return nil
 }
 
-func sendTextRequest(conn net.Conn, text string) error {
+func sendTextRequest(conn net.Conn, text, authToken string) error {
+	return sendTextRequestAs(conn, text, authToken, "orbitx-tts")
+}
+
+func sendTextRequestAs(conn net.Conn, text, authToken, clientName string) error {
 	client, err := gip.New(conn)
 	if err != nil {
 		return err
@@ -82,9 +105,10 @@ func sendTextRequest(conn net.Conn, text string) error {
 		Type:      gip.MsgHello,
 		RequestID: 1,
 		JSON: gip.Hello{
-			Client:        "orbitx-tts",
+			Client:        clientName,
 			ClientVersion: "1.0.0",
 			Capabilities:  []string{"tts"},
+			AuthToken:     authToken,
 		},
 	}); err != nil {
 		return fmt.Errorf("send hello: %w", err)

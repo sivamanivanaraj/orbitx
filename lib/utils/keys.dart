@@ -1,10 +1,8 @@
 import 'dart:async';
-import 'package:flutter/services.dart';
+import 'package:orbitx/ipc/IPC_helper.dart';
 import 'package:orbitx/utils/device_info.dart';
 
 class KeyUtils {
-  static const _channel = MethodChannel('com.home.vpn/permission');
-  
   String _deviceName = '';
   final bool isHost;
   String? _uuid;
@@ -23,21 +21,28 @@ class KeyUtils {
 
   /// Starts the VPN. The role is normalized to 'master' or 'slave'
   /// to match the native engine's expectations.
-  Future<void> startVPN(String uuid, {String secret = "orbitx_p2p_default_secret"}) async {
+  Future<void> startVPN(
+    String uuid, {
+    String secret = "orbitx_p2p_default_secret",
+  }) async {
     _uuid = uuid;
     if (_deviceName.isEmpty) {
       await _initDeviceName();
     }
 
     try {
-      await _channel.invokeMethod('requestPermission', {
-        'pairingHash': _uuid,
-        'role': isHost ? 'master' : 'slave',
-        'deviceName': _deviceName,
-        'presharedSecret': secret,
-      });
-    } on PlatformException catch (e) {
-      print("VPN Start Error: ${e.message}");
+      await invokeCobraApiAndroid<Object?>(
+        'requestPermission',
+        arguments: {
+          'pairingHash': _uuid,
+          'role': isHost ? 'master' : 'slave',
+          'deviceName': _deviceName,
+          'presharedSecret': secret,
+        },
+        timeout: const Duration(minutes: 5, seconds: 10),
+      );
+    } on CobraException catch (error) {
+      print("VPN Start Error: ${error.message}");
     }
   }
 
@@ -55,9 +60,9 @@ class KeyUtils {
 
   Future<void> destroy() async {
     try {
-      await _channel.invokeMethod('stopService');
-    } on PlatformException catch (e) {
-      print("VPN Stop Error: ${e.message}");
+      await invokeCobraApiAndroid<Object?>('stopService');
+    } on CobraException catch (error) {
+      print("VPN Stop Error: ${error.message}");
     }
   }
 }

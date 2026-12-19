@@ -34,6 +34,7 @@ type Hello struct {
 	Client        string   `json:"client"`
 	ClientVersion string   `json:"client_version"`
 	Capabilities  []string `json:"capabilities,omitempty"`
+	AuthToken     string   `json:"auth_token,omitempty"`
 }
 
 // Welcome is the server handshake response.

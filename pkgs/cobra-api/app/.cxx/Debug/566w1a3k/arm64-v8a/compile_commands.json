@@ -1,0 +1,7 @@
+[
+{
+  "directory": "C:/Users/vsiva/Documents/flutter/automotives/orbitx/pkgs/cobra-api/app/.cxx/Debug/566w1a3k/arm64-v8a",
+  "command": "C:\\Users\\vsiva\\AppData\\Local\\Android\\Sdk\\ndk\\28.2.13676358\\toolchains\\llvm\\prebuilt\\windows-x86_64\\bin\\clang.exe --target=aarch64-none-linux-android21 --sysroot=C:/Users/vsiva/AppData/Local/Android/Sdk/ndk/28.2.13676358/toolchains/llvm/prebuilt/windows-x86_64/sysroot -Dcobra_pty_EXPORTS -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -fno-limit-debug-info  -fPIC -o CMakeFiles\\cobra_pty.dir\\cobra_pty.c.o -c C:\\Users\\vsiva\\Documents\\flutter\\automotives\\orbitx\\pkgs\\cobra-api\\app\\src\\main\\cpp\\cobra_pty.c",
+  "file": "C:\\Users\\vsiva\\Documents\\flutter\\automotives\\orbitx\\pkgs\\cobra-api\\app\\src\\main\\cpp\\cobra_pty.c"
+}
+]

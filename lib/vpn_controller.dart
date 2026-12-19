@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart' show debugPrint;
 import 'package:flutter/services.dart';
+import 'package:orbitx/ipc/IPC_helper.dart';
 import 'vpn_engine_ffi.dart' as ffi;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -72,12 +73,16 @@ class VpnController {
   }) async {
     final completer = Completer<bool>();
     _tunReadyCompleter = completer;
-    final ok = await _platform.invokeMethod('requestPermission', {
-      'pairingHash': pairingHash,
-      'role': role,
-      'presharedSecret': preshared,
-      'internetMode': internetMode,
-    });
+    final ok = await invokeCobraApiAndroid<bool>(
+      'requestPermission',
+      arguments: {
+        'pairingHash': pairingHash,
+        'role': role,
+        'presharedSecret': preshared,
+        'internetMode': internetMode,
+      },
+      timeout: const Duration(minutes: 5, seconds: 10),
+    );
     debugPrint("permission granted? $ok");
     if (ok != true) {
       debugPrint("permission denied");
@@ -99,9 +104,10 @@ class VpnController {
 
   Future<bool> addAllowedApp(String packageName) async {
     try {
-      final ok = await _platform.invokeMethod('addAllowedApp', {
-        'packageName': packageName,
-      });
+      final ok = await invokeCobraApiAndroid<bool>(
+        'addAllowedApp',
+        arguments: {'packageName': packageName},
+      );
       if (ok == true) {
         _allowed.add(packageName);
         await _saveAllowedApps();
@@ -115,9 +121,10 @@ class VpnController {
 
   Future<bool> removeAllowedApp(String packageName) async {
     try {
-      final ok = await _platform.invokeMethod('removeAllowedApp', {
-        'packageName': packageName,
-      });
+      final ok = await invokeCobraApiAndroid<bool>(
+        'removeAllowedApp',
+        arguments: {'packageName': packageName},
+      );
       if (ok == true) {
         _allowed.remove(packageName);
         await _saveAllowedApps();
@@ -130,7 +137,7 @@ class VpnController {
   }
 
   Future<bool> stopService() async {
-    final stopped = await _platform.invokeMethod<bool>('stopService') ?? false;
+    final stopped = await invokeCobraApiAndroid<bool>('stopService') ?? false;
     if (stopped) {
       _statusController.add({'event': 'stopped'});
     }

@@ -1,0 +1,5 @@
+# ninja log v5
+1	293	8193222167121049	CMakeFiles/cobra_pty.dir/cobra_pty.c.o	c85cb2a8228cf625
+296	488	8193222169090223	C:/Users/vsiva/Documents/flutter/automotives/orbitx/build/cobra-api/app/intermediates/cxx/Debug/566w1a3k/obj/arm64-v8a/libcobra_pty.so	ff82acd7d24742c0
+81	1602	8193238569927891	CMakeFiles/cobra_pty.dir/cobra_pty.c.o	c85cb2a8228cf625
+1603	1934	8193238573231428	C:/Users/vsiva/Documents/flutter/automotives/orbitx/build/cobra-api/app/intermediates/cxx/Debug/566w1a3k/obj/arm64-v8a/libcobra_pty.so	ff82acd7d24742c0

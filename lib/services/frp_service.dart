@@ -1,53 +1,53 @@
-import 'package:flutter/services.dart';
+import 'package:orbitx/ipc/IPC_helper.dart';
 
 class FrpService {
-  static const MethodChannel _channel = MethodChannel('com.home.vpn/permission');
-
   /// Starts FRP Server with TOML configuration string
   static Future<String> startFrps(String configContent) async {
     try {
-      final String? result = await _channel.invokeMethod('startFrps', {
-        'config': configContent,
-      });
+      final result = await invokeCobraApiAndroid<String>(
+        'startFrps',
+        arguments: {'config': configContent},
+      );
       return result ?? "Success";
-    } on PlatformException catch (e) {
-      throw 'Failed to start FRPS: ${e.message}';
+    } on CobraException catch (error) {
+      throw 'Failed to start FRPS: ${error.message}';
     }
   }
 
   /// Starts FRP Client with TOML configuration string
   static Future<String> startFrpc(String configContent) async {
     try {
-      final String? result = await _channel.invokeMethod('startFrpc', {
-        'config': configContent,
-      });
+      final result = await invokeCobraApiAndroid<String>(
+        'startFrpc',
+        arguments: {'config': configContent},
+      );
       return result ?? "Success";
-    } on PlatformException catch (e) {
-      throw 'Failed to start FRPC: ${e.message}';
+    } on CobraException catch (error) {
+      throw 'Failed to start FRPC: ${error.message}';
     }
   }
 
   static Future<String> stopFrps() async {
     try {
-      await _channel.invokeMethod('stopFrps');
+      await invokeCobraApiAndroid<String>('stopFrps');
       return "Success";
-    } on PlatformException catch (e) {
-      throw 'Failed to stop FRPS: ${e.message}';
+    } on CobraException catch (error) {
+      throw 'Failed to stop FRPS: ${error.message}';
     }
   }
 
   static Future<String> stopFrpc() async {
     try {
-      await _channel.invokeMethod('stopFrpc');
+      await invokeCobraApiAndroid<String>('stopFrpc');
       return "Success";
-    } on PlatformException catch (e) {
-      throw 'Failed to stop FRPC: ${e.message}';
+    } on CobraException catch (error) {
+      throw 'Failed to stop FRPC: ${error.message}';
     }
   }
 
   static Future<bool> isFrpsRunning() async {
     try {
-      return await _channel.invokeMethod('isFrpsRunning') ?? false;
+      return await invokeCobraApiAndroid<bool>('isFrpsRunning') ?? false;
     } catch (_) {
       return false;
     }
@@ -55,7 +55,7 @@ class FrpService {
 
   static Future<bool> isFrpcRunning() async {
     try {
-      return await _channel.invokeMethod('isFrpcRunning') ?? false;
+      return await invokeCobraApiAndroid<bool>('isFrpcRunning') ?? false;
     } catch (_) {
       return false;
     }
@@ -63,7 +63,11 @@ class FrpService {
 
   static Future<bool> checkPort(int port) async {
     try {
-      return await _channel.invokeMethod('checkPort', {'port': port}) ?? false;
+      return await invokeCobraApiAndroid<bool>(
+            'checkPort',
+            arguments: {'port': port},
+          ) ??
+          false;
     } catch (_) {
       return false;
     }

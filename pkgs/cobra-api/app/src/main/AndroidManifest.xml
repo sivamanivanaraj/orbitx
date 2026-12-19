@@ -1,0 +1,24 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <permission
+        android:name="com.shiva2232.orbitx.cobraapi.permission.BIND_API"
+        android:protectionLevel="signature" />
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+
+    <queries>
+        <package android:name="com.shiva2232.orbitx" />
+    </queries>
+
+    <application
+        android:allowBackup="false"
+        android:label="Cobra API">
+        <service
+            android:name=".CobraApiService"
+            android:exported="true"
+            android:permission="com.shiva2232.orbitx.cobraapi.permission.BIND_API"
+            android:foregroundServiceType="dataSync" />
+    </application>
+</manifest>

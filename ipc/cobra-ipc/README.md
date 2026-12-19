@@ -57,14 +57,21 @@ err := cobra.Write(&gip.CobraPayload{
 The receiving Android app speaks the text with its native TTS engine. Generated
 audio remains local to Android; GIP does not carry PCM audio packets.
 
-OrbitX accepts this same GIP `MsgTTSRequest` over its app-owned Unix socket and
-over TCP on `0.0.0.0:8765`. The Flutter app creates both listeners at startup
-and closes them when the app shuts down. Send a `MsgHello` first to receive the
-normal `MsgWelcome` response; the request may then be sent on that connection.
-Build the Android ARM64 terminal client with `tts/build-ghost-tts.sh`. Install
-the resulting `tts` executable as `$HOME/bin/tts` in the OrbitX terminal; the
-app adds that directory to `PATH`. It uses `COBRA_SOCK` by default, or accepts
-`--tcp <device-ip>:8765` for a network request. Then run `tts "hello world"`.
+On Android, the standalone Cobra API app accepts authenticated loopback GIP
+connections. OrbitX bootstraps the endpoint through its signature-protected
+bound service. A `MsgTTSRequest` from a Cobra API shell is forwarded to OrbitX,
+which invokes its existing native TTS engine. The app does not expose an
+unauthenticated TCP listener.
+
+Cobra API bundles the Android ARM64 and ARMv7 `tts` executables in its APK and
+installs them in its app-private `$HOME/bin`. The service exports
+`COBRA_API_ADDR` and `COBRA_API_TOKEN` to shell processes, so the client uses
+authenticated TCP automatically. Run `tts "hello world"` from a Cobra API
+shell. Unix socket and explicit TCP transports remain available to other
+clients when they provide their own endpoint.
+
+The Cobra API `MsgHello` payload supports an optional `auth_token` field. It
+is used only on authenticated transports and should not be logged or exposed.
 
 ### TTY
 

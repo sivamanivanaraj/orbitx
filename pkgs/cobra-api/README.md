@@ -1,0 +1,78 @@
+# Cobra API
+
+Cobra API is a headless Android app rooted at this directory. It runs the
+OrbitX shell in an app-owned kernel PTY and accepts authenticated GIP v1
+connections from OrbitX over loopback.
+
+## Current scope
+
+- Android `targetSdk` 28 (`minSdk` 21), ARM64 and ARMv7.
+- One GIP TCP listener on port `45832`, shared by OrbitX and the paired VPN
+  peer. OrbitX/local clients require the per-service token and loopback;
+  VPN-peer connections are accepted only for the paired `10.70.70.250` /
+  `10.70.70.251` address pair.
+- VPN-peer GIP clients can request TTS and allowlisted Android service
+  operations. They cannot open a terminal or run shell commands.
+- PTY shell I/O, resize, process exit reporting, and cancellation.
+- Non-interactive shell commands run under Cobra API's app UID with a
+  60-second timeout and 1 MiB output limit. PTY stdout and stderr are combined.
+- VPN, FRP, and installed-app operations use correlated GIP `MsgCommand` /
+  `MsgResponse` requests. OrbitX dispatches these allowlisted operations to its
+  existing Android platform handlers so VPN consent and service ownership
+  remain unchanged.
+- Bundled `tts` Go client. The Cobra shell exports `COBRA_API_ADDR` and
+  `COBRA_API_TOKEN`, so `tts "hello"` sends its `MsgTTSRequest` through Cobra
+  API to OrbitX's existing native TTS implementation.
+- CLI package-manager behavior is **deferred**. The shell runs with Cobra
+  API's normal Android app privileges; it is not root and does not invoke
+  Android's privileged package manager.
+
+OrbitX obtains a short-lived GIP token through a signature-protected bound
+service. Cobra API and OrbitX must be signed with the same certificate. Install
+Cobra API before OrbitX so Android has registered Cobra API's signature-level
+binding permission.
+
+## Build and install
+
+From the repository root in PowerShell:
+
+```powershell
+.\android\gradlew.bat -p .\pkgs\cobra-api assembleDebug
+adb install -r .\build\cobra-api\app\outputs\apk\debug\app-debug.apk
+```
+
+The build requires the Android SDK/NDK and Go. Release builds reuse OrbitX's
+local `android\key.properties` signing configuration when present.
+
+The listener uses port `45832`. The port and local session token are returned
+to OrbitX only after package identity and signing-certificate verification.
+VPN-peer requests must arrive over the paired VPN address path; the local
+session token is never shared with that peer.
+
+On the paired peer, a GIP-aware client can send TTS to this device's VPN IP:
+
+```sh
+tts --peer --tcp 10.70.70.250:45832 "hello from the peer"
+```
+
+Use `10.70.70.251` instead when that is this device's VPN address. Keep OrbitX
+running so its persistent GIP controller connection can deliver requests to
+OrbitX's native TTS implementation.
+
+Command output is returned as UTF-8 text. Interactive terminal output remains
+binary GIP `MsgTTYOutput` data so xterm control sequences are preserved.
+
+## VPN behavior
+
+OrbitX remains in the VPN's disallowed-application list, so its own traffic
+bypasses the VPN. Cobra API's package (`com.shiva2232.orbitx.cobraapi`) is not
+disallowed, so its outbound traffic remains subject to the VPN. Local GIP
+loopback traffic is independent of that outbound routing policy.
+
+## PTY notes
+
+The service creates `/system/bin/sh -i` with a native PTY and runs it under
+Cobra API's app UID. The initial working directory is restricted to Cobra API's
+private home directory. The shell may then `cd` according to normal
+app-UID filesystem permissions. PTY stdout and stderr share the terminal
+stream, as expected by xterm.
