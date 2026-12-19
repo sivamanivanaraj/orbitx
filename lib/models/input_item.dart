@@ -1,4 +1,4 @@
-import 'package:orbitx/helper/frp_config.dart';
+import 'package:aran/helper/frp_config.dart';
 
 class InputItem {
   const InputItem({

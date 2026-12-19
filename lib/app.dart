@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:orbitx/screens/home_screen.dart';
-import 'package:orbitx/screens/lock_screen.dart';
+import 'package:aran/screens/home_screen.dart';
+import 'package:aran/screens/lock_screen.dart';
 
 class OrbitXApp extends StatelessWidget {
   const OrbitXApp({super.key});

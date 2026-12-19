@@ -1,6 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <permission
-        android:name="com.shiva2232.orbitx.cobraapi.permission.BIND_API"
+        android:name="com.sivamaniv.cobra.permission.BIND_API"
         android:protectionLevel="signature" />
 
     <uses-permission android:name="android.permission.INTERNET" />
@@ -9,7 +9,7 @@
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
 
     <queries>
-        <package android:name="com.shiva2232.orbitx" />
+        <package android:name="com.sivamaniv.aran" />
     </queries>
 
     <application
@@ -18,7 +18,7 @@
         <service
             android:name=".CobraApiService"
             android:exported="true"
-            android:permission="com.shiva2232.orbitx.cobraapi.permission.BIND_API"
+            android:permission="com.sivamaniv.cobra.permission.BIND_API"
             android:foregroundServiceType="dataSync" />
     </application>
 </manifest>

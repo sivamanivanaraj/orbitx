@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:orbitx/models/proxies_model.dart';
+import 'package:aran/models/proxies_model.dart';
 
 Future<ProxyResponse> getTcpProxies(String addr, {int port = 7500}) async {
   final uri = Uri(

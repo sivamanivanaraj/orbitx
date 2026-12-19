@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:orbitx/utils/tcp_utils.dart';
+import 'package:aran/utils/tcp_utils.dart';
 
 void main() {
   test('getTcpProxies requests the FRPS TCP proxy endpoint', () async {

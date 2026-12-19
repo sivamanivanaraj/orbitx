@@ -3,7 +3,6 @@ import java.io.FileInputStream
 
 plugins {
     id("com.android.application")
-    id("com.google.gms.google-services")
     id("dev.flutter.flutter-gradle-plugin")
 }
 
@@ -16,7 +15,7 @@ if (keystorePropertiesFile.exists()) {
 }
 
 android {
-    namespace = "com.shiva2232.orbitx"
+    namespace = "com.sivamaniv.aran"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -27,7 +26,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.shiva2232.orbitx"
+        applicationId = "com.sivamaniv.aran"
         minSdk = flutter.minSdkVersion
         targetSdk = 28 // flutter.targetSdkVersion
         versionCode = flutter.versionCode

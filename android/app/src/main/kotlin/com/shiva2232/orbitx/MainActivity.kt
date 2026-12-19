@@ -1,4 +1,4 @@
-package com.shiva2232.orbitx
+package com.sivamaniv.aran
 
 import android.app.KeyguardManager
 import android.content.BroadcastReceiver
@@ -628,9 +628,9 @@ class MainActivity : FlutterActivity() {
 
     companion object {
         private const val COBRA_API_CHANNEL = "orbitx/cobra_api"
-        private const val COBRA_API_PACKAGE = "com.shiva2232.orbitx.cobraapi"
+        private const val COBRA_API_PACKAGE = "com.sivamaniv.cobra"
         private const val COBRA_API_SERVICE =
-            "com.shiva2232.orbitx.cobraapi.CobraApiService"
+            "com.sivamaniv.cobra.CobraApiService"
         private const val COBRA_API_BIND_TIMEOUT_MS = 10_000L
         private const val MSG_COBRA_API_GET_SESSION = 1
         private const val MSG_COBRA_API_SESSION_READY = 2
@@ -640,9 +640,9 @@ class MainActivity : FlutterActivity() {
         private const val TTS_EVENT_CHANNEL = "orbitx/tts_events"
         private const val LOG_CHANNEL = "com.home.vpn/logs"
         private const val DEVICE_LOCK_CHANNEL = "device_lock/events"
-        private const val TUN_READY_ACTION = "com.shiva2232.orbitx.TUN_READY"
-        private const val CONNECTION_ESTABLISHED_ACTION = "com.shiva2232.orbitx.CONNECTION_ESTABLISHED"
-        private const val CONNECTION_LOST_ACTION = "com.shiva2232.orbitx.CONNECTION_LOST"
-        private const val VPN_START_FAILED_ACTION = "com.shiva2232.orbitx.VPN_START_FAILED"
+        private const val TUN_READY_ACTION = "com.sivamaniv.aran.TUN_READY"
+        private const val CONNECTION_ESTABLISHED_ACTION = "com.sivamaniv.aran.CONNECTION_ESTABLISHED"
+        private const val CONNECTION_LOST_ACTION = "com.sivamaniv.aran.CONNECTION_LOST"
+        private const val VPN_START_FAILED_ACTION = "com.sivamaniv.aran.VPN_START_FAILED"
     }
 }

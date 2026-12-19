@@ -18,21 +18,21 @@ its network traffic uses the VPN.
 
 The VPN's per-app policy is part of the requirement:
 
-- Keep OrbitX (`com.shiva2232.orbitx`) in the VPN's disallowed-application list.
+- Keep OrbitX (`com.sivamaniv.aran`) in the VPN's disallowed-application list.
   Disallowed apps bypass the VPN; this is not an Android permission grant.
-- Keep Cobra API (`com.shiva2232.orbitx.cobraapi`) out of that list so its
+- Keep Cobra API (`com.sivamaniv.cobra`) out of that list so its
   outbound traffic remains subject to the VPN.
 - Verify the actual per-app routing behavior on-device. Local IPC and
   Cobra API's outbound network traffic are separate paths.
 
 ## Existing project pieces
 
-- `headless-android` is a separate Android application with
+- `pkgs/headless-android` is a separate Android application with
   `applicationId` `com.shiva2232.orbitx.headless`, `minSdk = 19`, and
   `targetSdk = 28`. It currently builds the VPN engine for `armeabi-v7a` and
   contains a separate VPN-service implementation. The active OrbitX VPN
   service remains in `android/app`; Cobra API does not own VPN lifecycle.
-- `ipc/cobra-ipc` defines GIP v1 framing, stable message IDs, JSON control
+- `pkgs/ipc/cobra-ipc` defines GIP v1 framing, stable message IDs, JSON control
   payloads, and binary payloads. It already defines `MsgTTYOpen`,
   `MsgTTYInput`, `MsgTTYOutput`, `MsgTTYResize`, `MsgTTYClose`, and
   `MsgTTSRequest`.
@@ -47,8 +47,8 @@ The VPN's per-app policy is part of the requirement:
 
 1. **Cobra API Android service** (implemented)
    - Create a separate Android app rooted at `pkgs/cobra-api` with application
-     ID `com.shiva2232.orbitx.cobraapi`, target SDK 28, and a headless
-     foreground service. Keep the existing `headless-android` app and the
+     ID `com.sivamaniv.cobra`, target SDK 28, and a headless
+     foreground service. Keep the existing `pkgs/headless-android` app and the
      OrbitX VPN owner separate.
    - Expose a signature-protected bound service for OrbitX session bootstrap.
      Keep VPN lifecycle ownership and VPN consent behavior intact.
@@ -144,7 +144,7 @@ Current payload and identity rules:
   of output. Desktop execution remains unchanged.
 
 Never renumber released message IDs. Keep Go and Dart definitions compatible
-and document protocol changes in `ipc/cobra-ipc`.
+and document protocol changes in `pkgs/ipc/cobra-ipc`.
 
 ## Implementation phases
 
@@ -176,6 +176,8 @@ and document protocol changes in `ipc/cobra-ipc`.
    - Built Cobra API and OrbitX debug APKs; focused Flutter GIP tests and Go
      TTS/GIP tests pass. Dart analysis has no errors (only existing style
      infos).
+   - OrbitX's Android application ID is `com.sivamaniv.aran`. Firebase is not
+     used by this APK, so Google Services Gradle configuration is not applied.
    - On a device, install Cobra API before OrbitX, start the VPN, confirm
      OrbitX bypasses it while Cobra API remains routed through it, and verify
      the paired peer can reach port `45832` at OrbitX's VPN IP.

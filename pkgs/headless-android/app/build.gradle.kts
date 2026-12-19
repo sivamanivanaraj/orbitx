@@ -27,8 +27,8 @@ android {
 val buildLegacyVpnEngine by tasks.registering(org.gradle.api.tasks.Exec::class) {
     description = "Build the Android 4.4 ARMv7 VPN engine"
     group = "build"
-    val scriptFile = file("$projectDir/../../wireguard-go/build.android-headless.ps1")
-    workingDir = file("$projectDir/../../wireguard-go")
+    val scriptFile = file("$projectDir/../../../wireguard-go/build.android-headless.ps1")
+    workingDir = file("$projectDir/../../../wireguard-go")
     if (System.getProperty("os.name").lowercase().contains("windows")) {
         commandLine("powershell", "-ExecutionPolicy", "Bypass", "-File", scriptFile.absolutePath)
     } else {

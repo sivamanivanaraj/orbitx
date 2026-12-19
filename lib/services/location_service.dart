@@ -3,7 +3,7 @@ import 'dart:math';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_osm_plugin/flutter_osm_plugin.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:orbitx/dto/location_dto.dart';
+import 'package:aran/dto/location_dto.dart';
 
 class LocationService {
   double speed = 0.0;

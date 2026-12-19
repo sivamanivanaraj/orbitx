@@ -56,7 +56,7 @@ static char **copy_string_array(JNIEnv *env, jobjectArray values, jsize *count) 
 }
 
 JNIEXPORT jlongArray JNICALL
-Java_com_shiva2232_orbitx_cobraapi_NativePty_start(
+Java_com_sivamaniv_cobra_NativePty_start(
     JNIEnv *env,
     jclass clazz,
     jstring shell_value,
@@ -162,7 +162,7 @@ cleanup:
 }
 
 JNIEXPORT jint JNICALL
-Java_com_shiva2232_orbitx_cobraapi_NativePty_resize(
+Java_com_sivamaniv_cobra_NativePty_resize(
     JNIEnv *env,
     jclass clazz,
     jint master_fd,
@@ -182,7 +182,7 @@ Java_com_shiva2232_orbitx_cobraapi_NativePty_resize(
 }
 
 JNIEXPORT jint JNICALL
-Java_com_shiva2232_orbitx_cobraapi_NativePty_signalProcessGroup(
+Java_com_sivamaniv_cobra_NativePty_signalProcessGroup(
     JNIEnv *env,
     jclass clazz,
     jint process_id,
@@ -198,7 +198,7 @@ Java_com_shiva2232_orbitx_cobraapi_NativePty_signalProcessGroup(
 }
 
 JNIEXPORT jint JNICALL
-Java_com_shiva2232_orbitx_cobraapi_NativePty_waitFor(
+Java_com_sivamaniv_cobra_NativePty_waitFor(
     JNIEnv *env,
     jclass clazz,
     jint process_id

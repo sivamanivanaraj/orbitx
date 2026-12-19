@@ -1,8 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:orbitx/app.dart';
-import 'package:orbitx/services/tts_ipc_service.dart';
+import 'package:aran/app.dart';
+import 'package:aran/services/tts_ipc_service.dart';
 
 late final AppLifecycleListener _appLifecycleListener;
 

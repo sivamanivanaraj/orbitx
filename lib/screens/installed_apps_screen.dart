@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:orbitx/models/installed_app.dart';
-import 'package:orbitx/services/installed_apps_service.dart';
-import 'package:orbitx/widgets/installed_app_icon.dart';
+import 'package:aran/models/installed_app.dart';
+import 'package:aran/services/installed_apps_service.dart';
+import 'package:aran/widgets/installed_app_icon.dart';
 
 class InstalledAppsScreen extends StatefulWidget {
   const InstalledAppsScreen({super.key});
@@ -14,6 +14,8 @@ class _InstalledAppsScreenState extends State<InstalledAppsScreen> {
   List<_InstalledAppEntry> _apps = [];
   List<_InstalledAppEntry> _filteredApps = [];
   Object? _loadError;
+  String _searchQuery = '';
+  bool _isLoading = false;
 
   @override
   void initState() {
@@ -22,6 +24,12 @@ class _InstalledAppsScreenState extends State<InstalledAppsScreen> {
   }
 
   Future<void> _loadApps() async {
+    if (_isLoading) return;
+    setState(() {
+      _isLoading = true;
+      _loadError = null;
+    });
+
     try {
       final apps = await InstalledAppsService.getApps();
       final entries =
@@ -38,16 +46,25 @@ class _InstalledAppsScreenState extends State<InstalledAppsScreen> {
       if (!mounted) return;
       setState(() {
         _apps = entries;
-        _filteredApps = entries;
+        _filteredApps = _searchQuery.isEmpty
+            ? entries
+            : entries
+                  .where((entry) => entry.normalizedName.contains(_searchQuery))
+                  .toList(growable: false);
       });
     } catch (error) {
       if (!mounted) return;
       setState(() => _loadError = error);
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
     }
   }
 
   void _filterApps(String query) {
     final normalizedQuery = query.toLowerCase();
+    _searchQuery = normalizedQuery;
     setState(() {
       _filteredApps = normalizedQuery.isEmpty
           ? _apps
@@ -110,30 +127,54 @@ class _InstalledAppsScreenState extends State<InstalledAppsScreen> {
           Container(
             color: const Color.fromRGBO(5, 8, 5, 0.95),
             padding: const EdgeInsets.all(5),
-            child: TextField(
-              onChanged: _filterApps,
-              style: const TextStyle(
-                color: Color.fromRGBO(0, 255, 65, 1),
-              ), // Optional: makes typed text green too
-              cursorColor: const Color.fromRGBO(
-                0,
-                255,
-                65,
-                1,
-              ), // Optional: makes cursor green
-              decoration: const InputDecoration(
-                hintText: 'Search apps',
-                hintStyle: TextStyle(color: Color.fromRGBO(0, 100, 20, 1)),
-                enabledBorder: UnderlineInputBorder(
-                  borderSide: BorderSide(color: Color.fromRGBO(0, 255, 65, 0.55)),
-                ),
-                focusedBorder: UnderlineInputBorder(
-                  borderSide: BorderSide(
-                    color: Color.fromRGBO(0, 255, 65, 0.55),
-                    width: 2.0,
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    onChanged: _filterApps,
+                    style: const TextStyle(
+                      color: Color.fromRGBO(0, 255, 65, 1),
+                    ),
+                    cursorColor: const Color.fromRGBO(0, 255, 65, 1),
+                    decoration: const InputDecoration(
+                      hintText: 'Search apps',
+                      hintStyle: TextStyle(
+                        color: Color.fromRGBO(0, 100, 20, 1),
+                      ),
+                      enabledBorder: UnderlineInputBorder(
+                        borderSide: BorderSide(
+                          color: Color.fromRGBO(0, 255, 65, 0.55),
+                        ),
+                      ),
+                      focusedBorder: UnderlineInputBorder(
+                        borderSide: BorderSide(
+                          color: Color.fromRGBO(0, 255, 65, 0.55),
+                          width: 2.0,
+                        ),
+                      ),
+                    ),
                   ),
                 ),
-              ),
+                IconButton(
+                  tooltip: 'Refresh apps',
+                  onPressed: _isLoading ? null : _loadApps,
+                  icon: _isLoading
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Color.fromRGBO(0, 255, 65, 1),
+                          ),
+                        )
+                      : const Icon(
+                          Icons.refresh,
+                          color: Color.fromRGBO(0, 255, 65, 1),
+                        ),
+                  color: const Color.fromRGBO(0, 255, 65, 1),
+                  disabledColor: const Color.fromRGBO(0, 100, 20, 1),
+                ),
+              ],
             ),
           ),
           Expanded(

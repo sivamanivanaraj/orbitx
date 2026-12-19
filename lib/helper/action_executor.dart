@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
-import 'package:orbitx/models/automation_model.dart';
+import 'package:aran/models/automation_model.dart';
 
 class ActionExecutor {
   static Future<dynamic> execute(

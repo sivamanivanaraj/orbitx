@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart' show debugPrint;
 import 'package:flutter/services.dart';
-import 'package:orbitx/ipc/IPC_helper.dart';
+import 'package:aran/ipc/IPC_helper.dart';
 import 'vpn_engine_ffi.dart' as ffi;
 import 'package:shared_preferences/shared_preferences.dart';
 

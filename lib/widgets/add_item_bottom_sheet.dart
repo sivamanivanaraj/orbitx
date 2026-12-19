@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:orbitx/helper/frp_config.dart';
+import 'package:aran/helper/frp_config.dart';
 
 class AddItemBottomSheet extends StatefulWidget {
   const AddItemBottomSheet({required this.onItemAdded, super.key});

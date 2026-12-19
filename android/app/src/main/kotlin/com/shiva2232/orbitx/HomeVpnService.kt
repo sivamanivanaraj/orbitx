@@ -1,4 +1,4 @@
-package com.shiva2232.orbitx
+package com.sivamaniv.aran
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -170,7 +170,7 @@ class HomeVpnService : VpnService() {
                     return
                 }
                 
-                sendBroadcast(Intent("com.shiva2232.orbitx.TUN_READY").setPackage(packageName))
+                sendBroadcast(Intent("com.sivamaniv.aran.TUN_READY").setPackage(packageName))
                 observeEngineStatus(
                     uuid,
                     normalizedRole,
@@ -197,7 +197,7 @@ class HomeVpnService : VpnService() {
 
     private fun sendStartFailed(code: Int) {
         sendBroadcast(
-            Intent("com.shiva2232.orbitx.VPN_START_FAILED")
+            Intent("com.sivamaniv.aran.VPN_START_FAILED")
                 .setPackage(packageName)
                 .putExtra("code", code)
         )
@@ -256,7 +256,7 @@ class HomeVpnService : VpnService() {
                         val endpoint = "$peerIp:$peerPort"
                         if (endpoint != ":" && endpoint != lastEndpoint) {
                             lastEndpoint = endpoint
-                            sendBroadcast(Intent("com.shiva2232.orbitx.CONNECTION_ESTABLISHED")
+                            sendBroadcast(Intent("com.sivamaniv.aran.CONNECTION_ESTABLISHED")
                                 .setPackage(packageName)
                                 .putExtra("peerIp", peerIp)
                                 .putExtra("peerPort", peerPort))
@@ -280,7 +280,7 @@ class HomeVpnService : VpnService() {
                     } else if (wasConnected) {
                         wasConnected = false
                         lastEndpoint = ""
-                        sendBroadcast(Intent("com.shiva2232.orbitx.CONNECTION_LOST")
+                        sendBroadcast(Intent("com.sivamaniv.aran.CONNECTION_LOST")
                             .setPackage(packageName))
                     }
                 } catch (e: Throwable) {

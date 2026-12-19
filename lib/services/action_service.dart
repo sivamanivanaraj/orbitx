@@ -2,10 +2,10 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:orbitx/dto/packet_dto.dart';
-import 'package:orbitx/ipc/IPC_helper.dart';
-import 'package:orbitx/services/installed_apps_service.dart';
-import 'package:orbitx/services/socket_service.dart';
+import 'package:aran/dto/packet_dto.dart';
+import 'package:aran/ipc/IPC_helper.dart';
+import 'package:aran/services/installed_apps_service.dart';
+import 'package:aran/services/socket_service.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 
 FlutterTts flutterTts = FlutterTts();
@@ -23,7 +23,7 @@ class ActionService {
             (value) => {
               Timer(const Duration(seconds: 1000), () {
                 service.connect('127.0.0.1', 54321);
-                InstalledAppsService.launch('com.shiva2232.orbitx');
+                InstalledAppsService.launch('com.sivamaniv.aran');
               }),
             },
           );

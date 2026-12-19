@@ -2,8 +2,8 @@ import 'dart:collection';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:orbitx/ipc/IPC_helper.dart';
-import 'package:orbitx/models/installed_app.dart';
+import 'package:aran/ipc/IPC_helper.dart';
+import 'package:aran/models/installed_app.dart';
 
 class InstalledAppsService {
   InstalledAppsService._();

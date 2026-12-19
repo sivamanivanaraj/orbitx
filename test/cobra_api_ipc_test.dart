@@ -4,8 +4,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:orbitx/ipc/IPC_helper.dart';
-import 'package:orbitx/ipc/ghost_ipc.dart';
+import 'package:aran/ipc/IPC_helper.dart';
+import 'package:aran/ipc/ghost_ipc.dart';
 
 void main() {
   test(

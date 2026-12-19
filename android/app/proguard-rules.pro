@@ -1,9 +1,9 @@
 # Preserve JNI methods and classes used by the native Go engine
--keep class com.shiva2232.orbitx.VpnBridge {
+-keep class com.sivamaniv.aran.VpnBridge {
     native <methods>;
 }
 
--keep class com.shiva2232.orbitx.HomeVpnService {
+-keep class com.sivamaniv.aran.HomeVpnService {
     static boolean protectSocketFromNative(int);
 }
 

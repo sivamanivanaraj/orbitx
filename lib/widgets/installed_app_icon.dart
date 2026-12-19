@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:orbitx/services/installed_apps_service.dart';
+import 'package:aran/services/installed_apps_service.dart';
 
 class InstalledAppIcon extends StatelessWidget {
   const InstalledAppIcon({

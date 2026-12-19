@@ -1,5 +1,5 @@
 param(
-    [string]$OutputDir = (Join-Path (Split-Path -Parent $PSScriptRoot) "build\wifi-mode-all")
+    [string]$OutputDir = (Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) "build\wifi-mode-all")
 )
 
 $ErrorActionPreference = "Stop"

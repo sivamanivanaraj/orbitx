@@ -4,7 +4,7 @@ import 'dart:io';
 
 import 'package:flutter_pty/flutter_pty.dart';
 import 'package:flutter/services.dart';
-import 'package:orbitx/ipc/ghost_ipc.dart';
+import 'package:aran/ipc/ghost_ipc.dart';
 
 // GIP packet and receiver definitions are included in this file.
 
@@ -847,7 +847,7 @@ Future<String> startIpc() => cobraIpcHost.start();
 
 class IPCHelper {
   final String _androidHomeDirectory =
-      '/data/data/com.shiva2232.orbitx/files/home';
+      '/data/data/com.sivamaniv.aran/files/home';
 
   IPCHelper();
 

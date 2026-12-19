@@ -1,4 +1,4 @@
-package com.shiva2232.orbitx.cobraapi
+package com.sivamaniv.cobra
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -936,7 +936,7 @@ class CobraApiService : Service() {
         private const val SIGNAL_HUP = 1
         private const val SIGNAL_KILL = 9
         private const val SIGNAL_TERM = 15
-        private const val ORBITX_PACKAGE = "com.shiva2232.orbitx"
+        private const val ORBITX_PACKAGE = "com.sivamaniv.aran"
         private const val CLIENT_ORBITX = "orbitx"
         private const val CLIENT_VPN_PEER = "orbitx-peer"
 

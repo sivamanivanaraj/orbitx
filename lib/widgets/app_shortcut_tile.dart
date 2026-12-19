@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:orbitx/models/installed_app.dart';
-import 'package:orbitx/widgets/installed_app_icon.dart';
+import 'package:aran/models/installed_app.dart';
+import 'package:aran/widgets/installed_app_icon.dart';
 
 class AppShortcutTile extends StatelessWidget {
   const AppShortcutTile({

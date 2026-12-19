@@ -5,9 +5,9 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:orbitx/ipc/IPC_helper.dart';
-import 'package:orbitx/services/tts_ipc_service.dart';
-import 'package:orbitx/widgets/painter.dart';
+import 'package:aran/ipc/IPC_helper.dart';
+import 'package:aran/services/tts_ipc_service.dart';
+import 'package:aran/widgets/painter.dart';
 import 'package:xterm/xterm.dart';
 
 bool get isDesktop {
@@ -44,7 +44,7 @@ class _XtermState extends State<Xterm> with SingleTickerProviderStateMixin {
   void initState() {
     super.initState();
     _homeDirectory = Platform.isAndroid
-        ? '/data/data/com.shiva2232.orbitx/files/home'
+        ? '/data/data/com.sivamaniv.aran/files/home'
         : Platform.environment['HOME'] ?? Directory.current.path;
     _controller = AnimationController(
       vsync: this,

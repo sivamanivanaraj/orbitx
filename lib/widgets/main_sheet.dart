@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:orbitx/helper/rv_automation.dart';
-import 'package:orbitx/models/automation_model.dart';
+import 'package:aran/helper/rv_automation.dart';
+import 'package:aran/models/automation_model.dart';
 import 'package:intl/intl.dart';
 
 class AutomationBuilderSheet extends StatefulWidget {

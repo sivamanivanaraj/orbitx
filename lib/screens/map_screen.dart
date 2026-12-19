@@ -3,9 +3,9 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_osm_plugin/flutter_osm_plugin.dart';
-import 'package:orbitx/helper/location_group.dart' as lg;
-import 'package:orbitx/screens/qr_code_scanner_screen.dart';
-import 'package:orbitx/services/location_service.dart';
+import 'package:aran/helper/location_group.dart' as lg;
+import 'package:aran/screens/qr_code_scanner_screen.dart';
+import 'package:aran/services/location_service.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:uuid/uuid.dart';
 

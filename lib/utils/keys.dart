@@ -1,6 +1,6 @@
 import 'dart:async';
-import 'package:orbitx/ipc/IPC_helper.dart';
-import 'package:orbitx/utils/device_info.dart';
+import 'package:aran/ipc/IPC_helper.dart';
+import 'package:aran/utils/device_info.dart';
 
 class KeyUtils {
   String _deviceName = '';

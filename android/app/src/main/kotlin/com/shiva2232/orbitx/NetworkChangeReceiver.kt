@@ -1,4 +1,4 @@
-package com.shiva2232.orbitx
+package com.sivamaniv.aran
 
 import android.net.ConnectivityManager
 import android.net.Network

@@ -1,4 +1,4 @@
-package com.shiva2232.orbitx.cobraapi
+package com.sivamaniv.cobra
 
 internal object NativePty {
     init {

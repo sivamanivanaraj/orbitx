@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:orbitx/helper/database.dart';
-import 'package:orbitx/services/action_service.dart';
-import 'package:orbitx/services/socket_service.dart';
+import 'package:aran/helper/database.dart';
+import 'package:aran/services/action_service.dart';
+import 'package:aran/services/socket_service.dart';
 
 class ScriptPage extends StatefulWidget {
   const ScriptPage({super.key});

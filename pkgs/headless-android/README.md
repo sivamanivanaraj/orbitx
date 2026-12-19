@@ -53,7 +53,7 @@ and switch `wlan0` from hotspot mode to Wi-Fi client mode:
 .\run.headless.ps1 -Action wifi-connect
 ```
 
-The command copies `headless-android\wifi-on.sh` over SSH to
+The command copies `pkgs\headless-android\wifi-on.sh` over SSH to
 `root@192.168.100.1:2222`, displays the scan results, and prompts for the SSID,
 security (`wpa2` or `open`), and a hidden Wi-Fi password. Override the SSH
 endpoint with `-WifiSshHost`, `-WifiSshPort`, or `-WifiSshUser` if needed.
@@ -84,7 +84,7 @@ before changing Wi-Fi if that applet is unavailable.
 From the repository root in PowerShell:
 
 ```powershell
-.\android\gradlew.bat -p .\headless-android assembleDebug
+.\android\gradlew.bat -p .\pkgs\headless-android assembleDebug
 Copy-Item .\wireguard-go\orbitx.local.config.sh.example .\wireguard-go\orbitx.local.config.sh
 ```
 
@@ -101,7 +101,7 @@ Install the helper and copy the config/script to the dongle:
 
 ```powershell
 adb install -r .\build\orbitx-headless\app\outputs\apk\debug\app-debug.apk
-adb push .\headless-android\orbitx-cli.sh /data/local/tmp/orbitx-headless.sh
+adb push .\pkgs\headless-android\orbitx-cli.sh /data/local/tmp/orbitx-headless.sh
 adb push .\wireguard-go\orbitx.config.sh /data/local/tmp/orbitx.adb.config.sh
 adb push .\wireguard-go\orbitx.local.config.sh /data/local/tmp/orbitx.adb.local.config.sh
 adb shell chmod 755 /data/local/tmp/orbitx-headless.sh
@@ -183,13 +183,13 @@ runtime dependency.
 
 ```bash
 # From the repository root (requires Go 1.21+)
-cd headless-android
+cd pkgs/headless-android
 
 # Windows (PowerShell)
-go build -o ..\build\wifi-connect.exe .\cmd\wifi-connect
+go build -o ..\..\build\wifi-connect.exe .\cmd\wifi-connect
 
 # Linux / macOS (native)
-go build -o ../build/wifi-connect ./cmd/wifi-connect
+go build -o ../../build/wifi-connect ./cmd/wifi-connect
 ```
 
 #### Cross-compile for every target in one go
@@ -206,7 +206,7 @@ $targets = @(
 )
 foreach ($t in $targets) {
     $env:GOOS = $t[0]; $env:GOARCH = $t[1]
-    go build -o "..\build\wifi-connect$($t[2])" .\cmd\wifi-connect
+    go build -o "..\..\build\wifi-connect$($t[2])" .\cmd\wifi-connect
 }
 Remove-Item Env:\GOOS, Env:\GOARCH
 ```
@@ -219,7 +219,7 @@ for target in \
     "windows/amd64:.exe"; do
   os="${target%%/*}"; rest="${target#*/}"
   arch="${rest%%:*}"; suf="${rest#*:}"
-  GOOS="$os" GOARCH="$arch" go build -o "../build/wifi-connect${suf}" ./cmd/wifi-connect
+  GOOS="$os" GOARCH="$arch" go build -o "../../build/wifi-connect${suf}" ./cmd/wifi-connect
 done
 ```
 
@@ -279,18 +279,18 @@ needs to be installed separately. The DEX calls Android's `IWifiManager`
 service through `app_process`; Android remains responsible for hostapd,
 bridging, and DHCP.
 
-Build from `headless-android`:
+Build from `pkgs/headless-android`:
 
 ```powershell
 Copy-Item .\wifi-on.sh .\cmd\wifi-mode\assets\wifi-on.sh -Force
-go build -o ..\build\wifi-mode.exe .\cmd\wifi-mode
+go build -o ..\..\build\wifi-mode.exe .\cmd\wifi-mode
 ```
 
 To cross-compile the CLI for Go's non-mobile command-line targets (including
 Linux ARMv5, ARMv6, and ARMv7), run this from the repository root:
 
 ```powershell
-.\headless-android\build-wifi-mode-all.ps1
+.\pkgs\headless-android\build-wifi-mode-all.ps1
 ```
 
 By default, binaries are written to `build\wifi-mode-all`; pass `-OutputDir`

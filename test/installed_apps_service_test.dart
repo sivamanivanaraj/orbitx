@@ -1,6 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:orbitx/services/installed_apps_service.dart';
+import 'package:aran/services/installed_apps_service.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -17,7 +17,7 @@ void main() {
             'getApps' => [
               {
                 'name': 'Orbit X',
-                'packageName': 'com.shiva2232.orbitx',
+                'packageName': 'com.sivamaniv.aran',
                 'versionName': '1.0',
               },
             ],

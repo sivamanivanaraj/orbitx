@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:orbitx/models/installed_app.dart';
-import 'package:orbitx/services/installed_apps_service.dart';
-import 'package:orbitx/widgets/app_shortcut_tile.dart';
+import 'package:aran/models/installed_app.dart';
+import 'package:aran/services/installed_apps_service.dart';
+import 'package:aran/widgets/app_shortcut_tile.dart';
 
 class AppsScreen extends StatefulWidget {
   const AppsScreen({super.key, required this.apps});

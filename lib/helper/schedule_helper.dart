@@ -1,4 +1,4 @@
-import 'package:orbitx/models/automation_model.dart';
+import 'package:aran/models/automation_model.dart';
 
 class ScheduleEvaluator {
   static bool shouldRunNow(

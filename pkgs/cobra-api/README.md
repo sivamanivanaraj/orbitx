@@ -27,10 +27,10 @@ connections from OrbitX over loopback.
   API's normal Android app privileges; it is not root and does not invoke
   Android's privileged package manager.
 
-OrbitX obtains a short-lived GIP token through a signature-protected bound
-service. Cobra API and OrbitX must be signed with the same certificate. Install
-Cobra API before OrbitX so Android has registered Cobra API's signature-level
-binding permission.
+OrbitX (`com.sivamaniv.aran`) obtains a short-lived GIP token through a
+signature-protected bound service from Cobra API (`com.sivamaniv.cobra`). Both
+apps must be signed with the same certificate. Install Cobra API before OrbitX
+so Android has registered Cobra API's signature-level binding permission.
 
 ## Build and install
 
@@ -65,7 +65,7 @@ binary GIP `MsgTTYOutput` data so xterm control sequences are preserved.
 ## VPN behavior
 
 OrbitX remains in the VPN's disallowed-application list, so its own traffic
-bypasses the VPN. Cobra API's package (`com.shiva2232.orbitx.cobraapi`) is not
+bypasses the VPN. Cobra API's package (`com.sivamaniv.cobra`) is not
 disallowed, so its outbound traffic remains subject to the VPN. Local GIP
 loopback traffic is independent of that outbound routing policy.
 

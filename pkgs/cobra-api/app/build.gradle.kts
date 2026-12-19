@@ -43,11 +43,11 @@ val armv7Clang = File(
 )
 
 android {
-    namespace = "com.shiva2232.orbitx.cobraapi"
+    namespace = "com.sivamaniv.cobra"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.shiva2232.orbitx.cobraapi"
+        applicationId = "com.sivamaniv.cobra"
         minSdk = 21
         targetSdk = 28
         versionCode = 1
@@ -102,7 +102,7 @@ kotlin {
 fun registerTtsClientBuild(taskName: String, architecture: String, goArm: String? = null) =
     tasks.register<org.gradle.api.tasks.Exec>(taskName) {
         val binary = generatedCobraAssets.get().file("bin/$architecture/tts").asFile
-        workingDir = rootProject.file("../../tts")
+        workingDir = rootProject.file("../tts")
         doFirst { binary.parentFile.mkdirs() }
         environment("GOOS", "android")
         environment("GOARCH", if (architecture == "arm64-v8a") "arm64" else "arm")

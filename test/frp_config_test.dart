@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:orbitx/helper/frp_config.dart';
+import 'package:aran/helper/frp_config.dart';
 
 void main() {
   test('FrpcConfig retries after a failed server login', () {

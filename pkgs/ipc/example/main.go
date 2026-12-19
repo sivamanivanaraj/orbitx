@@ -14,9 +14,9 @@ func main() {
 }
 
 func SayHello() error {
-	sockPath := os.Getenv("ORBITX_SOCK")
+	sockPath := os.Getenv("ARAN_SOCK")
 	if sockPath == "" {
-		log.Fatal("ORBITX_SOCK environment variable is not set")
+		log.Fatal("ARAN_SOCK environment variable is not set")
 	}
 
 	ctx := context.Background()

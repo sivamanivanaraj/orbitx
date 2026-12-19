@@ -4,7 +4,7 @@ $Ndk = "C:\Users\vsiva\AppData\Local\Android\Sdk\ndk\28.2.13676358"
 $Compiler = Join-Path $Ndk "toolchains\llvm\prebuilt\windows-x86_64\bin\armv7a-linux-androideabi21-clang.cmd"
 $OutputDirectory = Join-Path (Split-Path $PSScriptRoot -Parent) "build\android-headless"
 $OutputLibrary = Join-Path $OutputDirectory "libvpnengine.so"
-$JniDirectory = Join-Path (Split-Path $PSScriptRoot -Parent) "headless-android\app\src\main\jniLibs\armeabi-v7a"
+$JniDirectory = Join-Path (Split-Path $PSScriptRoot -Parent) "pkgs\headless-android\app\src\main\jniLibs\armeabi-v7a"
 
 if (!(Test-Path -LiteralPath $Compiler)) {
     throw "Android NDK compiler not found: $Compiler"

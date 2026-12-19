@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:orbitx/dto/packet_dto.dart';
+import 'package:aran/dto/packet_dto.dart';
 
 class SocketService {
   Socket? _socket;

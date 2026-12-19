@@ -28,7 +28,7 @@ static void SaveJavaVMAndServiceClass(JNIEnv *env) {
 	(*env)->GetJavaVM(env, &vpn_jvm);
 	if (home_vpn_service_class != NULL) return;
 
-	jclass local = (*env)->FindClass(env, "com/shiva2232/orbitx/HomeVpnService");
+	jclass local = (*env)->FindClass(env, "com/sivamaniv/aran/HomeVpnService");
 	if ((*env)->ExceptionCheck(env)) {
 		(*env)->ExceptionClear(env);
 		return;
@@ -177,14 +177,14 @@ func SubmitTunFd(fd C.int) C.int {
 	return 0
 }
 
-//export Java_com_shiva2232_orbitx_VpnBridge_submitTunFd
-func Java_com_shiva2232_orbitx_VpnBridge_submitTunFd(env *C.JNIEnv, clazz C.jclass, fd C.jint) C.jint {
+//export Java_com_sivamaniv_aran_VpnBridge_submitTunFd
+func Java_com_sivamaniv_aran_VpnBridge_submitTunFd(env *C.JNIEnv, clazz C.jclass, fd C.jint) C.jint {
 	C.SaveJavaVMAndServiceClass(env)
 	return SubmitTunFd(fd)
 }
 
-//export Java_com_shiva2232_orbitx_VpnBridge_startEngine
-func Java_com_shiva2232_orbitx_VpnBridge_startEngine(env *C.JNIEnv, clazz C.jclass, cpair C.jstring, crole C.jstring, csecret C.jstring, cinternetMode C.jboolean, cinternetGateway C.jboolean) C.jint {
+//export Java_com_sivamaniv_aran_VpnBridge_startEngine
+func Java_com_sivamaniv_aran_VpnBridge_startEngine(env *C.JNIEnv, clazz C.jclass, cpair C.jstring, crole C.jstring, csecret C.jstring, cinternetMode C.jboolean, cinternetGateway C.jboolean) C.jint {
 	C.SaveJavaVMAndServiceClass(env)
 	p := C.GetStringUTFCharsC(env, cpair)
 	r := C.GetStringUTFCharsC(env, crole)
@@ -201,18 +201,18 @@ func Java_com_shiva2232_orbitx_VpnBridge_startEngine(env *C.JNIEnv, clazz C.jcla
 	return StartEngineWithOptions(C.CString(pair), C.CString(role), C.CString(secret), cinternetMode == C.JNI_TRUE, cinternetGateway == C.JNI_TRUE)
 }
 
-//export Java_com_shiva2232_orbitx_VpnBridge_setInternetGateway
-func Java_com_shiva2232_orbitx_VpnBridge_setInternetGateway(env *C.JNIEnv, clazz C.jclass, enabled C.jboolean) C.jint {
+//export Java_com_sivamaniv_aran_VpnBridge_setInternetGateway
+func Java_com_sivamaniv_aran_VpnBridge_setInternetGateway(env *C.JNIEnv, clazz C.jclass, enabled C.jboolean) C.jint {
 	return SetInternetGateway(enabled == C.JNI_TRUE)
 }
 
-//export Java_com_shiva2232_orbitx_VpnBridge_stopEngine
-func Java_com_shiva2232_orbitx_VpnBridge_stopEngine(env *C.JNIEnv, clazz C.jclass) C.jint {
+//export Java_com_sivamaniv_aran_VpnBridge_stopEngine
+func Java_com_sivamaniv_aran_VpnBridge_stopEngine(env *C.JNIEnv, clazz C.jclass) C.jint {
 	return StopEngine()
 }
 
-//export Java_com_shiva2232_orbitx_VpnBridge_getStatusJSON
-func Java_com_shiva2232_orbitx_VpnBridge_getStatusJSON(env *C.JNIEnv, clazz C.jclass) C.jstring {
+//export Java_com_sivamaniv_aran_VpnBridge_getStatusJSON
+func Java_com_sivamaniv_aran_VpnBridge_getStatusJSON(env *C.JNIEnv, clazz C.jclass) C.jstring {
 	value := C.CString(statusJSON())
 	defer C.free(unsafe.Pointer(value))
 	return C.NewStringUTFCharsC(env, value)
@@ -939,8 +939,8 @@ func StopEngine() C.int {
 	return 0
 }
 
-//export Java_com_shiva2232_orbitx_VpnBridge_notifyNetworkChanged
-func Java_com_shiva2232_orbitx_VpnBridge_notifyNetworkChanged(env *C.JNIEnv, clazz C.jclass) C.jint {
+//export Java_com_sivamaniv_aran_VpnBridge_notifyNetworkChanged
+func Java_com_sivamaniv_aran_VpnBridge_notifyNetworkChanged(env *C.JNIEnv, clazz C.jclass) C.jint {
 	select {
 	case forceStunCh <- struct{}{}:
 	default:

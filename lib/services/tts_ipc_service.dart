@@ -4,8 +4,8 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:orbitx/ipc/IPC_helper.dart';
-import 'package:orbitx/ipc/ghost_ipc.dart';
+import 'package:aran/ipc/IPC_helper.dart';
+import 'package:aran/ipc/ghost_ipc.dart';
 
 @immutable
 class TtsVisualState {

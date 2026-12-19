@@ -1,4 +1,4 @@
-import 'package:orbitx/ipc/IPC_helper.dart';
+import 'package:aran/ipc/IPC_helper.dart';
 
 class FrpService {
   /// Starts FRP Server with TOML configuration string
