@@ -102,6 +102,15 @@ class TtsIpcService {
   void _enqueueTtsRequest(GipPacket packet) {
     if (_disposed) return;
     if (_queuedRequests >= _maxQueuedRequests) {
+      unawaited(
+        _replyToTtsRequest(
+          packet,
+          accepted: false,
+          error: 'TTS request queue is full.',
+        ).catchError((Object error, StackTrace stack) {
+          _reportError(error, stack);
+        }),
+      );
       _reportError(
         StateError('TTS request queue is full.'),
         StackTrace.current,
@@ -120,29 +129,57 @@ class TtsIpcService {
 
   Future<void> _handleTtsRequest(GipPacket packet) async {
     if (_disposed) return;
-    final request = packet.json();
-    final rawText = request['text'];
-    if (rawText is! String || rawText.trim().isEmpty) {
-      throw const FormatException('TTS request text is empty or invalid.');
-    }
-    if (rawText.length > _maxTextLength) {
-      throw FormatException(
-        'TTS request text exceeds $_maxTextLength characters.',
-      );
-    }
-
-    final utteranceId = '${packet.streamId}-${++_nextUtteranceId}';
-    final text = rawText.trim();
-    _utteranceText[utteranceId] = text;
+    String? utteranceId;
     try {
+      final request = packet.json();
+      final rawText = request['text'];
+      if (rawText is! String || rawText.trim().isEmpty) {
+        throw const FormatException('TTS request text is empty or invalid.');
+      }
+      if (rawText.length > _maxTextLength) {
+        throw FormatException(
+          'TTS request text exceeds $_maxTextLength characters.',
+        );
+      }
+
+      utteranceId = '${packet.streamId}-${++_nextUtteranceId}';
+      final text = rawText.trim();
+      _utteranceText[utteranceId] = text;
       await _ttsMethods.invokeMethod<void>('speak', {
         'text': text,
         'utteranceId': utteranceId,
       });
-    } catch (_) {
-      _utteranceText.remove(utteranceId);
+      await _replyToTtsRequest(packet, accepted: true);
+    } catch (error) {
+      if (utteranceId != null) {
+        _utteranceText.remove(utteranceId);
+      }
+      await _replyToTtsRequest(
+        packet,
+        accepted: false,
+        error: error.toString(),
+      );
       rethrow;
     }
+  }
+
+  Future<void> _replyToTtsRequest(
+    GipPacket packet, {
+    required bool accepted,
+    String? error,
+  }) {
+    if (packet.requestId == 0) return Future<void>.value();
+    return cobraApiService.send(
+      GipPacket.json(
+        type: accepted ? GipMessage.response : GipMessage.error,
+        flags: GipFlags.response | (accepted ? 0 : GipFlags.error),
+        streamId: packet.streamId,
+        requestId: packet.requestId,
+        value: accepted
+            ? {'accepted': true}
+            : {'code': 'TTS_FAILED', 'message': error ?? 'TTS request failed.'},
+      ),
+    );
   }
 
   void _onNativeEvent(dynamic event) {

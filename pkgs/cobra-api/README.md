@@ -7,10 +7,11 @@ connections from OrbitX over loopback.
 ## Current scope
 
 - Android `targetSdk` 28 (`minSdk` 21), ARM64 and ARMv7.
-- One GIP TCP listener on port `45832`, shared by OrbitX and the paired VPN
-  peer. OrbitX/local clients require the per-service token and loopback;
-  VPN-peer connections are accepted only for the paired `10.70.70.250` /
-  `10.70.70.251` address pair.
+- One GIP TCP listener on port `45832`, shared by OrbitX, the paired VPN peer,
+  and TTS clients on the directly connected RFC1918 LAN.
+  OrbitX requires the per-service token and loopback; VPN peers are accepted
+  only for the paired `10.70.70.250` / `10.70.70.251` address pair. LAN
+  clients may connect without a token but may only send TTS.
 - VPN-peer GIP clients can request TTS and allowlisted Android service
   operations. They cannot open a terminal or run shell commands.
 - PTY shell I/O, resize, process exit reporting, and cancellation.
@@ -47,7 +48,21 @@ local `android\key.properties` signing configuration when present.
 The listener uses port `45832`. The port and local session token are returned
 to OrbitX only after package identity and signing-certificate verification.
 VPN-peer requests must arrive over the paired VPN address path; the local
-session token is never shared with that peer.
+session token is never shared with that peer. LAN TTS clients must connect
+from an RFC1918 address on the same directly connected subnet. The GIP TCP
+connection is not encrypted, so use LAN access only on a trusted network and
+never expose the port through internet port forwarding.
+
+To use TTS from a Windows machine on the same LAN, run the client without a
+token:
+
+```powershell
+go run .\main.go -tcp 192.168.29.251:45832 "hello world"
+```
+
+Replace `192.168.29.251` with Cobra API's current LAN address. LAN clients are
+limited to TTS; they cannot open a terminal or run commands. Any device on
+that subnet can send TTS requests.
 
 On the paired peer, a GIP-aware client can send TTS to this device's VPN IP:
 

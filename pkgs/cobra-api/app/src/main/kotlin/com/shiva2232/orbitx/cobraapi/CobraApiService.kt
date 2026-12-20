@@ -4,6 +4,7 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -14,6 +15,7 @@ import android.os.IBinder
 import android.os.Message
 import android.os.Messenger
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
 import java.io.ByteArrayOutputStream
@@ -23,7 +25,9 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
+import java.net.Inet4Address
 import java.net.InetAddress
+import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
 import java.security.MessageDigest
@@ -43,6 +47,13 @@ import org.json.JSONObject
 class CobraApiService : Service() {
     private val serviceThread = HandlerThread("CobraApiService").apply { start() }
     private val serviceHandler = Handler(serviceThread.looper)
+    private val wakeRetryTask = object : Runnable {
+        override fun run() {
+            if (!hasPendingAranPackets()) return
+            if (controller.get() == null) sendWakeBroadcast()
+            serviceHandler.postDelayed(this, WAKE_BROADCAST_RETRY_MS)
+        }
+    }
     private val messenger by lazy {
         Messenger(Handler(serviceThread.looper, ::handleMessage))
     }
@@ -52,6 +63,14 @@ class CobraApiService : Service() {
     private val commandProcesses = ConcurrentHashMap<Int, ClientConnection>()
     private val pendingNativeCommands = ConcurrentHashMap<Long, PendingNativeCommand>()
     private val nextBridgeRequestId = AtomicLong(Long.MAX_VALUE)
+    private val pendingAranPackets = LinkedHashMap<Long, PendingAranPacket>()
+    private val pendingAranPacketLock = Any()
+    private val inFlightAranPacketIds = HashSet<Long>()
+    private val nextAranPacketId = AtomicLong(System.currentTimeMillis())
+    private val wakeBroadcastLock = Any()
+    private var lastWakeBroadcastAt = 0L
+    private lateinit var pendingAranPacketStore: PendingAranPacketStore
+    private var pendingAranPacketStorageAvailable = true
     private val commandExecutor = ThreadPoolExecutor(
         COMMAND_WORKER_COUNT,
         COMMAND_WORKER_COUNT,
@@ -74,8 +93,29 @@ class CobraApiService : Service() {
     override fun onCreate() {
         super.onCreate()
         startForeground(NOTIFICATION_ID, buildNotification())
+        pendingAranPacketStore = PendingAranPacketStore(filesDir)
+        try {
+            val storedPackets = pendingAranPacketStore.read()
+            synchronized(pendingAranPacketLock) {
+                require(storedPackets.size <= MAX_PENDING_ARAN_PACKETS) {
+                    "Stored Aran packet queue exceeds its entry limit."
+                }
+                require(storedPackets.sumOf { it.packet.data.size } <= MAX_PENDING_ARAN_PACKET_BYTES) {
+                    "Stored Aran packet queue exceeds its size limit."
+                }
+                storedPackets.forEach { stored ->
+                    pendingAranPackets[stored.deliveryId] =
+                        PendingAranPacket(stored.deliveryId, null, stored.packet)
+                }
+                storedPackets.maxOfOrNull { it.deliveryId }?.let(nextAranPacketId::set)
+            }
+        } catch (error: Exception) {
+            pendingAranPacketStorageAvailable = false
+            Log.e(TAG, "Could not restore pending Aran packets; new requests will be rejected.", error)
+        }
         installTtsClient()
         ensureListener()
+        if (hasPendingAranPackets()) requestOrbitxWake()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -90,6 +130,7 @@ class CobraApiService : Service() {
     }
 
     override fun onDestroy() {
+        serviceHandler.removeCallbacks(wakeRetryTask)
         listener?.close()
         synchronized(connections) {
             connections.toList().forEach(ClientConnection::close)
@@ -161,7 +202,7 @@ class CobraApiService : Service() {
                     continue
                 }
                 val connection = ClientConnection(socket)
-                if (!connection.isLoopback && !connection.isVpnPeer) {
+                if (!connection.isLoopback && !connection.isVpnPeer && !connection.isLanClient) {
                     connection.close()
                     continue
                 }
@@ -188,13 +229,26 @@ class CobraApiService : Service() {
                 require(providedToken.isEmpty()) { "VPN peer GIP sessions do not use OrbitX's local token." }
                 connection.isPeer = true
             } else {
-                require(connection.isLoopback) { "Local GIP clients must connect over loopback." }
-                require(
-                    MessageDigest.isEqual(
-                        token.toByteArray(Charsets.UTF_8),
-                        providedToken.toByteArray(Charsets.UTF_8),
-                    ),
-                ) { "Cobra API authentication failed." }
+                if (connection.isLanClient) {
+                    require(clientName == CLIENT_LAN_TTS) {
+                        "LAN GIP clients may only use the TTS client identity."
+                    }
+                    require(
+                        providedToken.isEmpty() ||
+                            MessageDigest.isEqual(
+                                token.toByteArray(Charsets.UTF_8),
+                                providedToken.toByteArray(Charsets.UTF_8),
+                            ),
+                    ) { "Cobra API authentication failed." }
+                } else {
+                    require(connection.isLoopback) { "Local GIP clients must connect over loopback." }
+                    require(
+                        MessageDigest.isEqual(
+                            token.toByteArray(Charsets.UTF_8),
+                            providedToken.toByteArray(Charsets.UTF_8),
+                        ),
+                    ) { "Cobra API authentication failed." }
+                }
             }
             if (clientName == CLIENT_ORBITX) {
                 controller.getAndSet(connection)?.let { previous ->
@@ -202,6 +256,10 @@ class CobraApiService : Service() {
                     previous.close()
                 }
                 connection.isController = true
+                serviceHandler.removeCallbacks(wakeRetryTask)
+                synchronized(pendingAranPacketLock) {
+                    inFlightAranPacketIds.clear()
+                }
             }
             connection.write(
                 GipPacket(
@@ -224,6 +282,9 @@ class CobraApiService : Service() {
                         .toByteArray(Charsets.UTF_8),
                 ),
             )
+            if (connection.isController) {
+                deliverPendingAranPackets(connection)
+            }
 
             while (!connection.isClosed.get()) {
                 val packet = GipPacketCodec.read(connection.input)
@@ -237,6 +298,10 @@ class CobraApiService : Service() {
             connections.remove(connection)
             if (controller.compareAndSet(connection, null)) {
                 Log.i(TAG, "OrbitX GIP controller disconnected.")
+                synchronized(pendingAranPacketLock) {
+                    inFlightAranPacketIds.clear()
+                }
+                if (hasPendingAranPackets()) requestOrbitxWake()
             }
             clearPendingCommands(connection)
             stopCommandsFor(connection)
@@ -251,6 +316,14 @@ class CobraApiService : Service() {
     }
 
     private fun dispatch(connection: ClientConnection, packet: GipPacket) {
+        if (connection.isLanClient && packet.type != MSG_TTS_REQUEST) {
+            return sendError(
+                connection,
+                packet,
+                "LAN_OPERATION_FORBIDDEN",
+                "LAN clients may only send TTS requests.",
+            )
+        }
         if (
             connection.isPeer &&
             packet.type !in setOf(MSG_TTS_REQUEST, MSG_COMMAND)
@@ -278,12 +351,7 @@ class CobraApiService : Service() {
                 if (connection.isController) {
                     sendError(connection, packet, "TTS_DIRECTION", "OrbitX cannot send TTS requests to itself.")
                 } else {
-                    val target = controller.get()
-                    if (target == null) {
-                        sendError(connection, packet, "ORBITX_UNAVAILABLE", "OrbitX is not connected to Cobra API.")
-                    } else {
-                        target.write(packet)
-                    }
+                    enqueueAranPacket(connection, packet)
                 }
             }
             MSG_COMMAND -> handleCommand(connection, packet)
@@ -344,41 +412,12 @@ class CobraApiService : Service() {
     }
 
     private fun forwardCommandToOrbitx(connection: ClientConnection, packet: GipPacket) {
-        val target = controller.get()
-        if (target == null || target.isClosed.get()) {
-            return sendError(connection, packet, "ORBITX_UNAVAILABLE", "OrbitX is not connected to Cobra API.")
-        }
-        val bridgeRequestId = nextBridgeRequestId.getAndDecrement()
-        val timeoutTask = Runnable {
-            val pending = pendingNativeCommands.remove(bridgeRequestId) ?: return@Runnable
-            sendError(
-                pending.source,
-                pending.packet,
-                "COMMAND_TIMEOUT",
-                "OrbitX did not complete the command before the timeout.",
-            )
-        }
-        val pending = PendingNativeCommand(connection, packet, timeoutTask)
-        pendingNativeCommands[bridgeRequestId] = pending
-        serviceHandler.postDelayed(timeoutTask, NATIVE_COMMAND_TIMEOUT_MS)
-        try {
-            target.write(
-                GipPacket(
-                    type = MSG_COMMAND,
-                    streamId = packet.streamId,
-                    requestId = bridgeRequestId,
-                    data = packet.data,
-                ),
-            )
-        } catch (error: Exception) {
-            pendingNativeCommands.remove(bridgeRequestId)
-            serviceHandler.removeCallbacks(timeoutTask)
-            sendError(connection, packet, "COMMAND_FORWARD_FAILED", error.message ?: "Could not forward command.")
-        }
+        enqueueAranPacket(connection, packet)
     }
 
     private fun completeNativeCommand(connection: ClientConnection, packet: GipPacket) {
         if (connection !== controller.get()) return
+        if (completeAranPacket(connection, packet)) return
         val pending = pendingNativeCommands.remove(packet.requestId) ?: return
         serviceHandler.removeCallbacks(pending.timeoutTask)
         pending.source.write(
@@ -390,6 +429,159 @@ class CobraApiService : Service() {
                 data = packet.data,
             ),
         )
+    }
+
+    private fun enqueueAranPacket(source: ClientConnection, packet: GipPacket) {
+        var error: Exception? = null
+        synchronized(pendingAranPacketLock) {
+            if (!pendingAranPacketStorageAvailable) {
+                error = IllegalStateException("The pending Aran packet queue is unavailable.")
+            } else if (
+                pendingAranPackets.size >= MAX_PENDING_ARAN_PACKETS ||
+                pendingAranPackets.values.sumOf { it.packet.data.size } + packet.data.size >
+                    MAX_PENDING_ARAN_PACKET_BYTES
+            ) {
+                error = IllegalStateException("The pending Aran packet queue is full.")
+            } else {
+                val deliveryId = nextAranPacketId.incrementAndGet()
+                val queued = PendingAranPacket(deliveryId, source, packet)
+                pendingAranPackets[deliveryId] = queued
+                try {
+                    persistPendingAranPackets()
+                } catch (persistError: Exception) {
+                    pendingAranPackets.remove(deliveryId)
+                    error = persistError
+                }
+            }
+        }
+
+        if (error != null) {
+            sendError(source, packet, "ARAN_QUEUE_FAILED", error!!.message ?: "Could not queue Aran packet.")
+            Log.e(TAG, "Could not queue a packet for Aran.", error)
+            return
+        }
+
+        val target = controller.get()?.takeUnless { it.isClosed.get() }
+        if (target == null) {
+            requestOrbitxWake()
+        } else {
+            deliverPendingAranPackets(target)
+        }
+    }
+
+    private fun deliverPendingAranPackets(target: ClientConnection) {
+        if (controller.get() !== target || target.isClosed.get()) return
+
+        val packets = synchronized(pendingAranPacketLock) {
+            if (!pendingAranPacketStorageAvailable) return
+            val pending = pendingAranPackets.values
+                .filter { inFlightAranPacketIds.add(it.deliveryId) }
+            if (pending.isEmpty() && pendingAranPackets.isEmpty()) {
+                target.write(
+                    GipPacket(
+                        type = MSG_SYSTEM_EVENT,
+                        data = """{"event":"inbox_drained"}""".toByteArray(Charsets.UTF_8),
+                    ),
+                )
+            }
+            pending
+        }
+
+        packets.forEach { queued ->
+            if (controller.get() !== target || target.isClosed.get()) return
+            try {
+                target.write(
+                    GipPacket(
+                        type = queued.packet.type,
+                        flags = queued.packet.flags,
+                        streamId = queued.packet.streamId,
+                        requestId = queued.deliveryId,
+                        data = queued.packet.data,
+                    ),
+                )
+            } catch (error: Exception) {
+                synchronized(pendingAranPacketLock) {
+                    inFlightAranPacketIds.remove(queued.deliveryId)
+                }
+                Log.e(TAG, "Could not forward a queued packet to Aran.", error)
+                target.close()
+                return
+            }
+        }
+    }
+
+    private fun completeAranPacket(connection: ClientConnection, response: GipPacket): Boolean {
+        if (connection !== controller.get()) return false
+        val queued = synchronized(pendingAranPacketLock) {
+            val item = pendingAranPackets.remove(response.requestId) ?: return false
+            inFlightAranPacketIds.remove(response.requestId)
+            try {
+                persistPendingAranPackets()
+            } catch (error: Exception) {
+                pendingAranPackets[item.deliveryId] = item
+                Log.e(TAG, "Could not persist Aran packet acknowledgement.", error)
+                serviceHandler.postDelayed(
+                    { deliverPendingAranPackets(connection) },
+                    PACKET_ACK_RETRY_MS,
+                )
+                return true
+            }
+            item
+        }
+
+        queued.source?.takeIf { !it.isClosed.get() && queued.packet.requestId != 0L }?.write(
+            GipPacket(
+                type = response.type,
+                flags = response.flags or GipPacketCodec.FLAG_RESPONSE,
+                streamId = queued.packet.streamId,
+                requestId = queued.packet.requestId,
+                data = response.data,
+            ),
+        )
+        if (!hasPendingAranPackets()) {
+            serviceHandler.removeCallbacks(wakeRetryTask)
+            connection.write(
+                GipPacket(
+                    type = MSG_SYSTEM_EVENT,
+                    data = """{"event":"inbox_drained"}""".toByteArray(Charsets.UTF_8),
+                ),
+            )
+        } else {
+            deliverPendingAranPackets(connection)
+        }
+        return true
+    }
+
+    private fun hasPendingAranPackets(): Boolean =
+        synchronized(pendingAranPacketLock) { pendingAranPackets.isNotEmpty() }
+
+    private fun persistPendingAranPackets() {
+        pendingAranPacketStore.write(
+            pendingAranPackets.values.map { StoredAranPacket(it.deliveryId, it.packet) },
+        )
+    }
+
+    private fun requestOrbitxWake() {
+        sendWakeBroadcast()
+        serviceHandler.removeCallbacks(wakeRetryTask)
+        serviceHandler.postDelayed(wakeRetryTask, WAKE_BROADCAST_RETRY_MS)
+    }
+
+    private fun sendWakeBroadcast() {
+        val now = SystemClock.elapsedRealtime()
+        synchronized(wakeBroadcastLock) {
+            if (lastWakeBroadcastAt == 0L || now - lastWakeBroadcastAt >= WAKE_BROADCAST_INTERVAL_MS) {
+                lastWakeBroadcastAt = now
+                try {
+                    sendBroadcast(
+                        Intent(ACTION_WAKE_ARAN)
+                            .setComponent(ComponentName(ORBITX_PACKAGE, ORBITX_WAKE_RECEIVER)),
+                    )
+                } catch (error: Exception) {
+                    Log.e(TAG, "Could not send the Aran wake broadcast; packets remain queued.", error)
+                }
+            }
+        }
     }
 
     private fun clearPendingCommands(disconnected: ClientConnection) {
@@ -755,6 +947,12 @@ class CobraApiService : Service() {
         val timeoutTask: Runnable,
     )
 
+    private inner class PendingAranPacket(
+        val deliveryId: Long,
+        val source: ClientConnection?,
+        val packet: GipPacket,
+    )
+
     private inner class ClientConnection(private val socket: Socket) : Closeable {
         val input: InputStream = socket.getInputStream()
         private val output: OutputStream = socket.getOutputStream()
@@ -766,6 +964,8 @@ class CobraApiService : Service() {
             socket.localAddress.hostAddress?.substringBefore('%').orEmpty(),
             socket.inetAddress.hostAddress?.substringBefore('%').orEmpty(),
         )
+        val isLanClient: Boolean = !isLoopback && !isVpnPeer &&
+            isPrivateLanPeer(socket.localAddress, socket.inetAddress)
         private val writeLock = Any()
         private val sequences = HashMap<Int, Long>()
 
@@ -781,6 +981,45 @@ class CobraApiService : Service() {
         private fun isVpnPeerAddressPair(localAddress: String, remoteAddress: String): Boolean =
             (localAddress == VPN_MASTER_IP && remoteAddress == VPN_SLAVE_IP) ||
                 (localAddress == VPN_SLAVE_IP && remoteAddress == VPN_MASTER_IP)
+
+        private fun isPrivateLanPeer(localAddress: InetAddress, remoteAddress: InetAddress): Boolean {
+            if (localAddress !is Inet4Address || remoteAddress !is Inet4Address) return false
+            if (!isPrivateIpv4(localAddress.address) || !isPrivateIpv4(remoteAddress.address)) return false
+
+            val networkInterface = NetworkInterface.getByInetAddress(localAddress) ?: return false
+            if (!networkInterface.isUp || networkInterface.isLoopback) return false
+            return networkInterface.interfaceAddresses.any { interfaceAddress ->
+                interfaceAddress.address == localAddress &&
+                    isInSubnet(
+                        interfaceAddress.address.address,
+                        remoteAddress.address,
+                        interfaceAddress.networkPrefixLength,
+                    )
+            }
+        }
+
+        private fun isPrivateIpv4(address: ByteArray): Boolean {
+            val first = address[0].toInt() and 0xff
+            val second = address[1].toInt() and 0xff
+            return first == 10 ||
+                (first == 172 && second in 16..31) ||
+                (first == 192 && second == 168)
+        }
+
+        private fun isInSubnet(local: ByteArray, remote: ByteArray, prefixLength: Short): Boolean {
+            val prefix = prefixLength.toInt()
+            if (prefix !in 0..32 || local.size != 4 || remote.size != 4) return false
+            for (index in local.indices) {
+                val bits = (prefix - index * 8).coerceIn(0, 8)
+                val mask = if (bits == 0) 0 else (0xff shl (8 - bits)) and 0xff
+                if (((local[index].toInt() and 0xff) and mask) !=
+                    ((remote[index].toInt() and 0xff) and mask)
+                ) {
+                    return false
+                }
+            }
+            return true
+        }
 
         override fun close() {
             if (!isClosed.compareAndSet(false, true)) return
@@ -932,6 +1171,11 @@ class CobraApiService : Service() {
         private const val COMMAND_OUTPUT_DRAIN_MS = 2_000L
         private const val COMMAND_WORKER_COUNT = 2
         private const val COMMAND_QUEUE_CAPACITY = 16
+        private const val MAX_PENDING_ARAN_PACKETS = 64
+        private const val MAX_PENDING_ARAN_PACKET_BYTES = 2 * 1024 * 1024
+        private const val PACKET_ACK_RETRY_MS = 5_000L
+        private const val WAKE_BROADCAST_INTERVAL_MS = 1_000L
+        private const val WAKE_BROADCAST_RETRY_MS = 5_000L
         private const val PROCESS_SHUTDOWN_GRACE_MS = 1_000L
         private const val SIGNAL_HUP = 1
         private const val SIGNAL_KILL = 9
@@ -939,6 +1183,7 @@ class CobraApiService : Service() {
         private const val ORBITX_PACKAGE = "com.sivamaniv.aran"
         private const val CLIENT_ORBITX = "orbitx"
         private const val CLIENT_VPN_PEER = "orbitx-peer"
+        private const val CLIENT_LAN_TTS = "orbitx-tts"
 
         const val MSG_GET_SESSION = 1
         const val MSG_SESSION_READY = 2
@@ -956,6 +1201,9 @@ class CobraApiService : Service() {
         private const val MSG_TTY_CLOSE = 0x0204
         private const val MSG_TTS_REQUEST = 0x0300
         private const val MSG_PROCESS_EVENT = 0x0403
+        private const val MSG_SYSTEM_EVENT = 0x0500
+        private const val ACTION_WAKE_ARAN = "com.sivamaniv.aran.action.COBRA_PACKET_PENDING"
+        private const val ORBITX_WAKE_RECEIVER = "com.sivamaniv.aran.CobraPacketWakeReceiver"
 
         private val ENVIRONMENT_KEY = Regex("[A-Za-z_][A-Za-z0-9_]*")
         private val RESERVED_ENVIRONMENT = setOf(

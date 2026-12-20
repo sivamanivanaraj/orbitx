@@ -65,9 +65,11 @@ The VPN's per-app policy is part of the requirement:
      access each other's app-private socket paths.
    - Bootstrap OrbitX through the signature-protected bound service and
      authenticate its loopback GIP connection with a per-service token.
-     Reject non-loopback clients except the paired VPN IP tuple
-     (`10.70.70.250` / `10.70.70.251`); the VPN tunnel authenticates peer
-     network access. The local token is not given to the peer.
+     Also allow tokenless TTS-only clients from the directly connected
+     RFC1918 subnet. Reject other LAN operations and all non-loopback clients
+     outside that subnet, except the paired VPN IP tuple (`10.70.70.250` /
+     `10.70.70.251`); the VPN tunnel authenticates peer network access. The
+     local token is not given to the peer.
    - Peer GIP clients may send TTS and allowlisted Android service commands.
      Reject peer PTY, shell execution, and other packet types.
    - Preserve one reader per connection and serialized writes. TTS requests
@@ -129,6 +131,9 @@ Current payload and identity rules:
   signature-bootstrapped session token. Peer clients use
   `MsgHello.client = "orbitx-peer"` with no OrbitX token and are admitted only
   when the accepted TCP local/remote addresses are the paired VPN IPs.
+  LAN TTS clients use `MsgHello.client = "orbitx-tts"` without a token and are
+  accepted only from the same directly connected RFC1918 subnet; they may
+  send only `MsgTTSRequest`.
 - `MsgTTSRequest` carries JSON `{ "text": "...", "voice": "..." }`; voice is
   optional. It is forwarded to OrbitX as a one-way request.
 - `MsgCommand` uses a nonzero request ID. Shell execution uses
@@ -182,7 +187,9 @@ and document protocol changes in `pkgs/ipc/cobra-ipc`.
      OrbitX bypasses it while Cobra API remains routed through it, and verify
      the paired peer can reach port `45832` at OrbitX's VPN IP.
    - Verify peer TTS reaches OrbitX's native TTS through GIP, plus correlated
-     peer service-command responses; confirm non-VPN LAN clients are rejected.
+     peer service-command responses. Confirm same-subnet LAN TTS succeeds
+     with the current token, while missing-token, off-subnet, and non-TTS LAN
+     requests are rejected.
    - Exercise terminal input/output, resize, exit, cancellation, reconnects,
      concurrent streams, output limits, malformed packets, and service/app
      process death on-device.
@@ -198,6 +205,8 @@ and document protocol changes in `pkgs/ipc/cobra-ipc`.
 - TTS and Android service requests from the paired VPN peer use Cobra API's
   GIP listener and are relayed to OrbitX over its persistent authenticated GIP
   controller connection.
+- Trusted same-subnet LAN clients can send unauthenticated TTS requests only;
+  the unencrypted GIP port must not be exposed outside the LAN.
 - OrbitX remains disallowed by the VPN, Cobra API remains eligible for VPN
   routing, and Cobra API can reach the configured VPN peer in the device
   test.

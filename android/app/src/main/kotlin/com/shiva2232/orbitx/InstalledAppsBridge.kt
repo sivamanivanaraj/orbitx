@@ -1,6 +1,6 @@
 package com.sivamaniv.aran
 
-import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -16,7 +16,7 @@ import java.io.ByteArrayOutputStream
 import java.util.Locale
 import java.util.concurrent.Executors
 
-class InstalledAppsBridge(private val activity: Activity) {
+class InstalledAppsBridge(private val context: Context) {
     private lateinit var channel: MethodChannel
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -66,7 +66,7 @@ class InstalledAppsBridge(private val activity: Activity) {
     }
 
     private fun getApps(): List<Map<String, String>> {
-        val packageManager = activity.packageManager
+        val packageManager = context.packageManager
         val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val launchableActivities = packageManager.queryIntentActivities(launcherIntent, 0)
         return launchableActivities
@@ -94,8 +94,8 @@ class InstalledAppsBridge(private val activity: Activity) {
             iconCache.get(packageName)?.let { return it }
         }
 
-        val drawable = activity.packageManager.getApplicationIcon(packageName)
-        val density = activity.resources.displayMetrics.density
+        val drawable = context.packageManager.getApplicationIcon(packageName)
+        val density = context.resources.displayMetrics.density
         val size = (48 * density).toInt().coerceAtLeast(1)
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         try {
@@ -116,12 +116,12 @@ class InstalledAppsBridge(private val activity: Activity) {
 
     private fun launchApp(packageName: String, result: MethodChannel.Result) {
         try {
-            val launchIntent = activity.packageManager.getLaunchIntentForPackage(packageName)
+            val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName)
             if (launchIntent == null) {
                 result.success(false)
                 return
             }
-            activity.startActivity(launchIntent)
+            context.startActivity(launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             result.success(true)
         } catch (error: Exception) {
             result.error("APP_LAUNCH_FAILED", error.message, null)
@@ -133,8 +133,8 @@ class InstalledAppsBridge(private val activity: Activity) {
             val uninstallIntent = Intent(
                 Intent.ACTION_DELETE,
                 Uri.parse("package:$packageName"),
-            )
-            activity.startActivity(uninstallIntent)
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(uninstallIntent)
             result.success(true)
         } catch (error: Exception) {
             result.error("APP_UNINSTALL_FAILED", error.message, null)

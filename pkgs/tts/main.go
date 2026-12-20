@@ -27,7 +27,7 @@ func run() error {
 	transport := flag.String("transport", defaultTransport, "transport: unix or tcp")
 	socketPath := flag.String("socket", os.Getenv("COBRA_SOCK"), "Unix socket path")
 	tcpAddress := flag.String("tcp", os.Getenv("COBRA_API_ADDR"), "TCP address of Cobra API (host:port)")
-	authToken := flag.String("token", os.Getenv("COBRA_API_TOKEN"), "Cobra API session token")
+	authToken := flag.String("token", os.Getenv("COBRA_API_TOKEN"), "Cobra API session token (required for loopback access)")
 	vpnPeer := flag.Bool("peer", false, "connect as the paired VPN peer (TCP only)")
 	flag.Usage = func() {
 		fmt.Fprintf(flag.CommandLine.Output(), "Usage: tts [options] <text>\n")
@@ -68,9 +68,6 @@ func run() error {
 	case "tcp":
 		if *tcpAddress == "" {
 			return errors.New("TCP address is required; use --tcp host:port or set COBRA_API_ADDR")
-		}
-		if !*vpnPeer && *authToken == "" {
-			return errors.New("Cobra API token is required; connect from a Cobra API shell or set COBRA_API_TOKEN")
 		}
 		conn, err = net.DialTimeout("tcp", *tcpAddress, 5*time.Second)
 	default:
