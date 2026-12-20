@@ -840,6 +840,9 @@ class CobraApiService : Service() {
         requestedEnvironment: JSONObject?,
     ): Array<String> {
         val home = File(filesDir, "home").apply { mkdirs() }
+        val mkshrc = File(home, ".cobra-api-mkshrc").apply {
+            writeText("PS1='~ $ '\n")
+        }
         val environment = System.getenv()
             .filterKeys { ENVIRONMENT_KEY.matches(it) && it != "LD_PRELOAD" }
             .toMutableMap()
@@ -852,6 +855,8 @@ class CobraApiService : Service() {
         environment["HOME"] = home.absolutePath
         environment["PWD"] = workingDirectory.absolutePath
         environment["TERM"] = "xterm-256color"
+        environment["PS1"] = "~ $ "
+        environment["ENV"] = mkshrc.absolutePath
         environment["PATH"] = "${home.absolutePath}/bin:/system/bin:/system/xbin:/vendor/bin"
         environment["COBRA_API_ADDR"] = "127.0.0.1:$servicePort"
         environment["COBRA_API_TOKEN"] = token

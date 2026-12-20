@@ -15,6 +15,8 @@ connections from OrbitX over loopback.
 - VPN-peer GIP clients can request TTS and allowlisted Android service
   operations. They cannot open a terminal or run shell commands.
 - PTY shell I/O, resize, process exit reporting, and cancellation.
+- The interactive shell starts in Cobra API's private home directory and uses
+  `~ $` as its default prompt.
 - Non-interactive shell commands run under Cobra API's app UID with a
   60-second timeout and 1 MiB output limit. PTY stdout and stderr are combined.
 - VPN, FRP, and installed-app operations use correlated GIP `MsgCommand` /
