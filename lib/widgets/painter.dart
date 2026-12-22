@@ -196,13 +196,16 @@ class ElectronOrbitPainter extends CustomPainter {
     double time,
     double amplitude,
   ) {
-    final intensity = math.sqrt(amplitude.clamp(0.0, 1.0));
-    final pulse = (1 + math.sin(time * 3) * 0.1) * (1 + intensity * 0.9);
-    final coreRadius = 7 + intensity * 10;
+    final intensity = (math.sqrt(amplitude.clamp(0.0, 1.0)) * 1.5)
+        .clamp(0.0, 1.0)
+        .toDouble();
+    final pulse = (1 + math.sin(time * 3) * 0.1) * (1 + intensity * 1.1);
+    final coreRadius = 9 + intensity * 13;
+    final glowRadius = 30 * pulse;
 
     canvas.drawCircle(
       center,
-      24 * pulse,
+      glowRadius,
       Paint()
         ..shader = RadialGradient(
           colors: [
@@ -210,7 +213,7 @@ class ElectronOrbitPainter extends CustomPainter {
             cyan.withValues(alpha: 0.08),
             Colors.transparent,
           ],
-        ).createShader(Rect.fromCircle(center: center, radius: 24 * pulse)),
+        ).createShader(Rect.fromCircle(center: center, radius: glowRadius)),
     );
 
     canvas.drawCircle(
