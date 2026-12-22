@@ -29,6 +29,7 @@ class TtsIpcService {
 
   static const int _maxQueuedRequests = 32;
   static const int _maxTextLength = 8192;
+  static const int _maxRememberedRequests = 256;
   static const MethodChannel _ttsMethods = MethodChannel('orbitx/tts');
   static const EventChannel _ttsEvents = EventChannel('orbitx/tts_events');
 
@@ -36,6 +37,7 @@ class TtsIpcService {
     const TtsVisualState(),
   );
   final Map<String, String> _utteranceText = {};
+  final Set<String> _handledRequestIds = <String>{};
   Future<void> _ipcEventTail = Future<void>.value();
   StreamSubscription<GipPacket>? _cobraTtsSubscription;
   StreamSubscription<dynamic>? _nativeSubscription;
@@ -131,6 +133,14 @@ class TtsIpcService {
     if (_disposed) return;
     String? utteranceId;
     try {
+      final requestKey = packet.requestId == 0
+          ? null
+          : '${packet.streamId}-${packet.requestId}';
+      if (requestKey != null && _handledRequestIds.contains(requestKey)) {
+        await _replyToTtsRequest(packet, accepted: true);
+        return;
+      }
+
       final request = packet.json();
       final rawText = request['text'];
       if (rawText is! String || rawText.trim().isEmpty) {
@@ -142,7 +152,7 @@ class TtsIpcService {
         );
       }
 
-      utteranceId = '${packet.streamId}-${++_nextUtteranceId}';
+      utteranceId = requestKey ?? '${packet.streamId}-${++_nextUtteranceId}';
       final text = rawText.trim();
       _utteranceText[utteranceId] = text;
       await _ttsMethods.invokeMethod<void>('speak', {
@@ -150,6 +160,12 @@ class TtsIpcService {
         'utteranceId': utteranceId,
       });
       await _replyToTtsRequest(packet, accepted: true);
+      if (requestKey != null) {
+        _handledRequestIds.add(requestKey);
+        if (_handledRequestIds.length > _maxRememberedRequests) {
+          _handledRequestIds.remove(_handledRequestIds.first);
+        }
+      }
     } catch (error) {
       if (utteranceId != null) {
         _utteranceText.remove(utteranceId);
@@ -260,6 +276,9 @@ class TtsIpcService {
           _activeUtteranceId = null;
           visualState.value = TtsVisualState(text: visualState.value.text);
         }
+        break;
+      case 'duplicate':
+        _utteranceText.remove(utteranceId);
         break;
     }
   }

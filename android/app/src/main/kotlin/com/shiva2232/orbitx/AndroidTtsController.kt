@@ -14,17 +14,27 @@ class AndroidTtsController(
 ) {
     private companion object {
         const val MAX_OUTSTANDING_UTTERANCES = 32
+        const val MAX_RECENT_UTTERANCES = 256
+        const val PREFERENCES_NAME = "aran_tts"
+        const val HANDLED_UTTERANCES_KEY = "handled_utterance_ids"
     }
 
     private data class Utterance(val id: String, val text: String)
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val preferences =
+        context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+    private val handledUtteranceIds = linkedSetOf<String>()
     private val pending = ArrayDeque<Utterance>()
     private val outstanding = linkedMapOf<String, Unit>()
     private var engine: TextToSpeech? = null
     private var initialized = false
     private var disposed = false
     private var activeUtteranceId: String? = null
+
+    init {
+        refreshHandledUtteranceIds()
+    }
 
     private val analyzer = TtsAudioAnalyzer(
         onAmplitude = { id, value ->
@@ -93,6 +103,11 @@ class AndroidTtsController(
                 emit("error", utteranceId, mapOf("message" to "TTS is shutting down."))
                 return@post
             }
+            refreshHandledUtteranceIds()
+            if (utteranceId in handledUtteranceIds) {
+                if (utteranceId !in outstanding) emit("duplicate", utteranceId)
+                return@post
+            }
             val cleanedText = text.trim()
             if (cleanedText.isEmpty()) {
                 emit("error", utteranceId, mapOf("message" to "TTS text is empty."))
@@ -103,6 +118,14 @@ class AndroidTtsController(
                 return@post
             }
 
+            if (!rememberUtterance(utteranceId)) {
+                emit(
+                    "error",
+                    utteranceId,
+                    mapOf("message" to "Could not persist the TTS request ID."),
+                )
+                return@post
+            }
             val utterance = Utterance(utteranceId, cleanedText)
             outstanding[utteranceId] = Unit
             if (initialized) {
@@ -111,6 +134,11 @@ class AndroidTtsController(
                 pending.addLast(utterance)
             }
         }
+    }
+
+    fun hasHandled(utteranceId: String): Boolean {
+        refreshHandledUtteranceIds()
+        return utteranceId in handledUtteranceIds
     }
 
     fun stop() {
@@ -163,6 +191,28 @@ class AndroidTtsController(
             emit("error", id, mapOf("message" to message))
         }
         outstanding.clear()
+    }
+
+    private fun refreshHandledUtteranceIds() {
+        preferences.getStringSet(HANDLED_UTTERANCES_KEY, emptySet())
+            .orEmpty()
+            .forEach(handledUtteranceIds::add)
+    }
+
+    private fun rememberUtterance(utteranceId: String): Boolean {
+        val previous = handledUtteranceIds.toList()
+        handledUtteranceIds.add(utteranceId)
+        while (handledUtteranceIds.size > MAX_RECENT_UTTERANCES) {
+            handledUtteranceIds.remove(handledUtteranceIds.first())
+        }
+        val saved = preferences.edit()
+            .putStringSet(HANDLED_UTTERANCES_KEY, handledUtteranceIds.toSet())
+            .commit()
+        if (!saved) {
+            handledUtteranceIds.clear()
+            handledUtteranceIds.addAll(previous)
+        }
+        return saved
     }
 
     private fun emit(

@@ -25,7 +25,15 @@ connections from OrbitX over loopback.
   remain unchanged.
 - Bundled `tts` Go client. The Cobra shell exports `COBRA_API_ADDR` and
   `COBRA_API_TOKEN`, so `tts "hello"` sends its `MsgTTSRequest` through Cobra
-  API to OrbitX's existing native TTS implementation.
+  API to OrbitX's native TTS implementation. If OrbitX's UI is visible, the
+  existing animated visualizer and word-highlighted subtitle remain active.
+  Otherwise Cobra API wakes OrbitX's short-lived Kotlin packet service; it
+  receives GIP requests and speaks without starting a headless Flutter engine,
+  then stops after queued speech and packets are complete.
+  Aran Settings can grant overlay access and choose between a tap-to-open
+  prompt and an automatic loading overlay. If automatic Activity launch is
+  blocked by Android, the prompt is used; choosing to open Aran leaves the GIP
+  packet unacknowledged so the visible Flutter client handles it.
 - CLI package-manager behavior is **deferred**. The shell runs with Cobra
   API's normal Android app privileges; it is not root and does not invoke
   Android's privileged package manager.
@@ -72,9 +80,9 @@ On the paired peer, a GIP-aware client can send TTS to this device's VPN IP:
 tts --peer --tcp 10.70.70.250:45832 "hello from the peer"
 ```
 
-Use `10.70.70.251` instead when that is this device's VPN address. Keep OrbitX
-running so its persistent GIP controller connection can deliver requests to
-OrbitX's native TTS implementation.
+Use `10.70.70.251` instead when that is this device's VPN address. Cobra API
+wakes OrbitX's Kotlin packet service when a request arrives; OrbitX does not
+need to keep its UI or a persistent controller connection running.
 
 Command output is returned as UTF-8 text. Interactive terminal output remains
 binary GIP `MsgTTYOutput` data so xterm control sequences are preserved.

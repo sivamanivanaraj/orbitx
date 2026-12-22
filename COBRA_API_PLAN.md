@@ -169,6 +169,11 @@ and document protocol changes in `pkgs/ipc/cobra-ipc`.
 3. **Implement Cobra API service** (implemented)
    - The headless foreground service, fixed-port GIP listener, native PTY,
      process lifecycle, and bundled TTS client are under `pkgs/cobra-api`.
+     OrbitX starts a short-lived native Kotlin packet/TTS service on demand;
+     detached packet handling does not start a headless Flutter engine.
+     With user-granted overlay access, packet handling can prompt to open Aran
+     or try an automatic Activity launch; a UI handoff leaves the packet queued
+     for the visible Flutter client.
    - Target SDK 28; native PTY and bundled TTS client build for ARM64 and
      ARMv7. Package-manager behavior remains deferred.
 

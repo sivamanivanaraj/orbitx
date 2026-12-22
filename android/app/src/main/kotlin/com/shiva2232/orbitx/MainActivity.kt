@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.net.VpnService
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -27,6 +28,7 @@ import android.net.NetworkRequest
 import frpwrapper.Frpwrapper
 import android.os.Looper
 import android.os.PowerManager
+import android.provider.Settings
 import kotlin.concurrent.thread
 import kotlinx.coroutines.cancel
 import android.view.WindowManager
@@ -135,6 +137,18 @@ class MainActivity : FlutterActivity() {
         hideNavigationBar()
     }
 
+    override fun onStart() {
+        super.onStart()
+        isVisible = true
+        AranActivityLaunchSignal.activityStarted()
+        AranActivityOverlay.dismiss(this)
+    }
+
+    override fun onStop() {
+        isVisible = false
+        super.onStop()
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
@@ -202,6 +216,53 @@ class MainActivity : FlutterActivity() {
                     "stop" -> {
                         ttsController?.stop()
                         result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, AranOverlayConfig.CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "getSettings" -> result.success(
+                        mapOf(
+                            "canDrawOverlays" to canDrawOverlays(),
+                            "launchMode" to AranOverlayConfig.launchMode(this),
+                        ),
+                    )
+                    "requestPermission" -> {
+                        if (canDrawOverlays()) {
+                            result.success(true)
+                        } else {
+                            try {
+                                startActivity(
+                                    Intent(
+                                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                        Uri.fromParts("package", packageName, null),
+                                    ),
+                                )
+                                result.success(false)
+                            } catch (error: Exception) {
+                                result.error(
+                                    "OVERLAY_SETTINGS_UNAVAILABLE",
+                                    error.message ?: "Could not open overlay permission settings.",
+                                    null,
+                                )
+                            }
+                        }
+                    }
+                    "setLaunchMode" -> {
+                        val mode = call.argument<String>("mode")
+                        if (mode != AranOverlayConfig.MODE_PROMPT &&
+                            mode != AranOverlayConfig.MODE_AUTOMATIC
+                        ) {
+                            result.error("INVALID_MODE", "Unsupported overlay launch mode.", null)
+                        } else {
+                            getSharedPreferences(AranOverlayConfig.PREFERENCES, MODE_PRIVATE)
+                                .edit()
+                                .putString(AranOverlayConfig.MODE_KEY, mode)
+                                .apply()
+                            result.success(true)
+                        }
                     }
                     else -> result.notImplemented()
                 }
@@ -360,6 +421,9 @@ class MainActivity : FlutterActivity() {
             },
         )
     }
+
+    private fun canDrawOverlays(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)
 
     private fun showTunnelConnectedToast() {
         Toast.makeText(this, "Connected over tunnel", Toast.LENGTH_SHORT).show()
@@ -533,6 +597,10 @@ class MainActivity : FlutterActivity() {
     }
 
     companion object {
+        @Volatile
+        var isVisible = false
+            private set
+
         private const val COBRA_API_CHANNEL = "orbitx/cobra_api"
 
         private const val CHANNEL = "com.home.vpn/permission"
