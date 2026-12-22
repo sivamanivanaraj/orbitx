@@ -99,8 +99,15 @@ class AranPacketService : Service() {
                         client?.close()
                         client = null
                         connecting = false
-                        if (!stopping.get() && !inboxDrained) scheduleReconnect()
-                        else maybeStopWhenDrained()
+                        if (!stopping.get()) {
+                            if (MainActivity.isVisible) {
+                                stopSelf()
+                            } else if (!inboxDrained) {
+                                scheduleReconnect()
+                            } else {
+                                maybeStopWhenDrained()
+                            }
+                        }
                     }
                 }, "AranPacketReceiver").apply {
                     isDaemon = true
@@ -121,7 +128,12 @@ class AranPacketService : Service() {
         val delay = nextRetryMs
         nextRetryMs = (nextRetryMs * 2).coerceAtMost(MAX_RETRY_MS)
         mainHandler.postDelayed({
-            if (!stopping.get() && client == null) connectToCobraApi()
+            if (stopping.get()) return@postDelayed
+            if (MainActivity.isVisible) {
+                stopSelf()
+            } else if (client == null) {
+                connectToCobraApi()
+            }
         }, delay)
     }
 

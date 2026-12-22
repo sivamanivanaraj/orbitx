@@ -9,6 +9,7 @@ import android.util.Log
 class CobraPacketWakeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != ACTION_WAKE) return
+        if (MainActivity.isVisible) return
 
         val serviceIntent = Intent(context, AranPacketService::class.java)
         try {

@@ -915,6 +915,7 @@ class CobraApiService : Service() {
                 .setContentTitle("Cobra API")
                 .setContentText("OrbitX execution service is ready")
                 .setSmallIcon(android.R.drawable.stat_sys_upload_done)
+                .setOnlyAlertOnce(true)
                 .setOngoing(true)
                 .build()
         }
@@ -924,6 +925,7 @@ class CobraApiService : Service() {
             .setContentTitle("Cobra API")
             .setContentText("OrbitX execution service is ready")
             .setSmallIcon(android.R.drawable.stat_sys_upload_done)
+            .setOnlyAlertOnce(true)
             .setOngoing(true)
             .build()
     }

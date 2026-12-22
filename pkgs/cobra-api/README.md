@@ -19,10 +19,11 @@ connections from OrbitX over loopback.
   `~ $` as its default prompt.
 - Non-interactive shell commands run under Cobra API's app UID with a
   60-second timeout and 1 MiB output limit. PTY stdout and stderr are combined.
-- VPN, FRP, and installed-app operations use correlated GIP `MsgCommand` /
-  `MsgResponse` requests. OrbitX dispatches these allowlisted operations to its
-  existing Android platform handlers so VPN consent and service ownership
-  remain unchanged.
+- The Aran UI's installed-app list, icons, launches, and uninstall actions use
+  Aran's own Android package-manager bridge and do not depend on Cobra API.
+  Cobra-originated installed-app commands, as well as VPN and FRP operations,
+  still use correlated GIP `MsgCommand` / `MsgResponse` requests and are
+  dispatched to Aran's Android platform handlers.
 - Bundled `tts` Go client. The Cobra shell exports `COBRA_API_ADDR` and
   `COBRA_API_TOKEN`, so `tts "hello"` sends its `MsgTTSRequest` through Cobra
   API to OrbitX's native TTS implementation. If OrbitX's UI is visible, the

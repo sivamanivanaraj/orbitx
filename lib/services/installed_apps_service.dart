@@ -1,13 +1,12 @@
 import 'dart:collection';
-import 'dart:convert';
-import 'dart:typed_data';
 
-import 'package:aran/ipc/IPC_helper.dart';
 import 'package:aran/models/installed_app.dart';
+import 'package:flutter/services.dart';
 
 class InstalledAppsService {
   InstalledAppsService._();
 
+  static const MethodChannel _channel = MethodChannel('orbitx/installed_apps');
   static const int _maxCachedIcons = 64;
 
   static final LinkedHashMap<String, Uint8List> _iconCache =
@@ -15,7 +14,7 @@ class InstalledAppsService {
   static final Map<String, Future<Uint8List?>> _pendingIcons = {};
 
   static Future<List<InstalledApp>> getApps() async {
-    final entries = await invokeCobraApiInstalledApps<List<dynamic>>('getApps');
+    final entries = await _channel.invokeListMethod<Object?>('getApps');
     if (entries == null) {
       throw const FormatException('Android returned no app metadata.');
     }
@@ -41,20 +40,10 @@ class InstalledAppsService {
 
     return _pendingIcons
         .putIfAbsent(packageName, () async {
-          final service = await connectCobraApi();
-          final response = await service.invokeInstalledApps(
-            operation: 'getIcon',
-            arguments: {'packageName': packageName},
+          final icon = await _channel.invokeMethod<Uint8List>(
+            'getIcon',
+            {'packageName': packageName},
           );
-          final encoded = response['result_base64'];
-          if (encoded != null && encoded is! String) {
-            throw const FormatException(
-              'Android returned an invalid app icon.',
-            );
-          }
-          final icon = encoded == null
-              ? null
-              : Uint8List.fromList(base64Decode(encoded as String));
           if (icon != null) {
             _iconCache[packageName] = icon;
             if (_iconCache.length > _maxCachedIcons) {
@@ -67,17 +56,17 @@ class InstalledAppsService {
   }
 
   static Future<bool> launch(String packageName) async {
-    return await invokeCobraApiInstalledApps<bool>(
+    return await _channel.invokeMethod<bool>(
           'launch',
-          arguments: {'packageName': packageName},
+          {'packageName': packageName},
         ) ??
         false;
   }
 
   static Future<bool> uninstall(String packageName) async {
-    return await invokeCobraApiInstalledApps<bool>(
+    return await _channel.invokeMethod<bool>(
           'uninstall',
-          arguments: {'packageName': packageName},
+          {'packageName': packageName},
         ) ??
         false;
   }
