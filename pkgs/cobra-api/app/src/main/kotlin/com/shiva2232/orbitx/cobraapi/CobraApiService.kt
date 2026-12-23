@@ -42,6 +42,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
+import org.json.JSONArray
 import org.json.JSONObject
 
 class CobraApiService : Service() {
@@ -59,6 +60,9 @@ class CobraApiService : Service() {
     }
     private val connections = Collections.synchronizedSet(HashSet<ClientConnection>())
     private val controller = AtomicReference<ClientConnection?>()
+    private val peerConnection = AtomicReference<ClientConnection?>()
+    private val callTestConnections = ConcurrentHashMap<String, ClientConnection>()
+    private val peerConnectLock = Any()
     private val sessions = ConcurrentHashMap<Int, ShellSession>()
     private val commandProcesses = ConcurrentHashMap<Int, ClientConnection>()
     private val pendingNativeCommands = ConcurrentHashMap<Long, PendingNativeCommand>()
@@ -81,6 +85,27 @@ class CobraApiService : Service() {
     )
     private val token = ByteArray(32).also(SecureRandom()::nextBytes).let {
         Base64.encodeToString(it, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+    }
+
+    private fun registerCallTestSession(connection: ClientConnection, packet: GipPacket) {
+        require(packet.type == MSG_CALL) { "The debug test peer may only initiate calls." }
+        val payload = JSONObject(String(packet.data, Charsets.UTF_8))
+        val callId = payload.getString("call_id")
+        val action = payload.getString("action")
+        if (action == "offer") {
+            val existing = callTestConnections[callId]
+            require(existing == null || existing === connection) {
+                "Call ID is already owned by another test peer."
+            }
+            require(existing != null || callTestConnections.size < MAX_CALL_TEST_SESSIONS) {
+                "Too many active LAN call-test sessions."
+            }
+            callTestConnections[callId] = connection
+        } else {
+            require(callTestConnections[callId] === connection) {
+                "Call ID is not associated with this test peer."
+            }
+        }
     }
 
     @Volatile
@@ -140,6 +165,7 @@ class CobraApiService : Service() {
         commandProcesses.keys.toList().forEach { NativePty.signalProcessGroup(it, SIGNAL_KILL) }
         commandProcesses.clear()
         pendingNativeCommands.clear()
+        callTestConnections.clear()
         commandExecutor.shutdownNow()
         serviceThread.quitSafely()
         super.onDestroy()
@@ -228,6 +254,18 @@ class CobraApiService : Service() {
                 require(connection.isVpnPeer) { "VPN peer GIP access is only allowed over the paired tunnel." }
                 require(providedToken.isEmpty()) { "VPN peer GIP sessions do not use OrbitX's local token." }
                 connection.isPeer = true
+            } else if (clientName == CLIENT_CALL_TEST) {
+                require(
+                    (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0,
+                ) { "The LAN call-test client is disabled in production builds." }
+                require(connection.isLanClient) { "The LAN call-test client is only allowed on a private subnet." }
+                require(
+                    MessageDigest.isEqual(
+                        CALL_TEST_TOKEN.toByteArray(Charsets.UTF_8),
+                        providedToken.toByteArray(Charsets.UTF_8),
+                    ),
+                ) { "LAN call-test authentication failed." }
+                connection.isCallTestClient = true
             } else {
                 if (connection.isLanClient) {
                     require(clientName == CLIENT_LAN_TTS) {
@@ -273,15 +311,30 @@ class CobraApiService : Service() {
                         .put(
                             "capabilities",
                             if (connection.isPeer) {
-                                listOf("tts", "command")
+                                JSONArray().put("tts").put("command").put("call")
                             } else {
-                                listOf("tty", "tts", "process", "command")
+                                JSONArray().put("tty").put("tts").put("process")
+                                    .put("command").put("call")
                             },
+                        )
+                        .put(
+                            "ice_servers",
+                            JSONArray().put(
+                                JSONObject().put(
+                                    "urls",
+                                    JSONArray()
+                                        .put("stun:stun.l.google.com:19302")
+                                        .put("stun:stun1.l.google.com:19302"),
+                                ),
+                            ),
                         )
                         .toString()
                         .toByteArray(Charsets.UTF_8),
                 ),
             )
+            if (connection.isPeer) {
+                peerConnection.getAndSet(connection)?.takeIf { it !== connection }?.close()
+            }
             if (connection.isController) {
                 deliverPendingAranPackets(connection)
             }
@@ -303,6 +356,10 @@ class CobraApiService : Service() {
                 }
                 if (hasPendingAranPackets()) requestOrbitxWake()
             }
+            peerConnection.compareAndSet(connection, null)
+            callTestConnections.entries.toList().forEach { (callId, source) ->
+                if (source === connection) callTestConnections.remove(callId, source)
+            }
             clearPendingCommands(connection)
             stopCommandsFor(connection)
             sessions.entries.toList().forEach { entry ->
@@ -316,7 +373,11 @@ class CobraApiService : Service() {
     }
 
     private fun dispatch(connection: ClientConnection, packet: GipPacket) {
-        if (connection.isLanClient && packet.type != MSG_TTS_REQUEST) {
+        if (
+            connection.isLanClient &&
+            !connection.isCallTestClient &&
+            packet.type != MSG_TTS_REQUEST
+        ) {
             return sendError(
                 connection,
                 packet,
@@ -325,14 +386,31 @@ class CobraApiService : Service() {
             )
         }
         if (
+            connection.isCallTestClient &&
+            packet.type !in setOf(MSG_CALL, MSG_RESPONSE)
+        ) {
+            return sendError(
+                connection,
+                packet,
+                "CALL_TEST_OPERATION_FORBIDDEN",
+                "The debug LAN test peer is limited to call signaling.",
+            )
+        }
+        if (
             connection.isPeer &&
-            packet.type !in setOf(MSG_TTS_REQUEST, MSG_COMMAND)
+            packet.type !in setOf(
+                MSG_TTS_REQUEST,
+                MSG_COMMAND,
+                MSG_RESPONSE,
+                MSG_CALL,
+                MSG_CALL_ANSWER,
+            )
         ) {
             return sendError(
                 connection,
                 packet,
                 "PEER_OPERATION_FORBIDDEN",
-                "VPN peer clients may only send TTS and Android service commands.",
+                "VPN peer clients may only send TTS, Android service commands, and call signaling.",
             )
         }
         when (packet.type) {
@@ -355,7 +433,27 @@ class CobraApiService : Service() {
                 }
             }
             MSG_COMMAND -> handleCommand(connection, packet)
-            MSG_RESPONSE, MSG_ERROR -> completeNativeCommand(connection, packet)
+            MSG_RESPONSE, MSG_ERROR -> {
+                if (connection.isController) completeNativeCommand(connection, packet)
+            }
+            MSG_CALL, MSG_CALL_ANSWER -> {
+                try {
+                    validateCallSignal(packet)
+                    if (connection.isController) {
+                        forwardCallSignalToPeer(connection, packet)
+                    } else {
+                        if (connection.isCallTestClient) registerCallTestSession(connection, packet)
+                        enqueueAranPacket(connection, packet)
+                    }
+                } catch (error: Exception) {
+                    sendError(
+                        connection,
+                        packet,
+                        "INVALID_CALL_SIGNAL",
+                        error.message ?: "Invalid call signaling payload.",
+                    )
+                }
+            }
             else -> sendError(
                 connection,
                 packet,
@@ -363,6 +461,133 @@ class CobraApiService : Service() {
                 "Unsupported GIP message type ${packet.type}.",
             )
         }
+    }
+
+    private fun validateCallSignal(packet: GipPacket) {
+        val payload = JSONObject(String(packet.data, Charsets.UTF_8))
+        val callId = payload.opt("call_id") as? String
+            ?: error("Call signaling requires a string call_id.")
+        require(callId.isNotBlank() && callId.length <= MAX_CALL_ID_LENGTH) {
+            "Call signaling requires a valid call_id."
+        }
+        val action = payload.opt("action") as? String
+            ?: error("Call signaling requires a string action.")
+        val allowedActions = if (packet.type == MSG_CALL) {
+            setOf("offer", "candidate", "hangup")
+        } else {
+            setOf("answer", "candidate", "decline", "hangup")
+        }
+        require(action in allowedActions) { "Unsupported call signaling action." }
+        if (action == "offer" || action == "answer") {
+            require((payload.opt("sdp") as? String).orEmpty().isNotBlank()) {
+                "Call offer or answer requires SDP."
+            }
+        }
+        if (action == "candidate") {
+            require((payload.opt("candidate") as? String).orEmpty().isNotBlank()) {
+                "ICE candidate is empty."
+            }
+        }
+    }
+
+    private fun forwardCallSignalToPeer(connection: ClientConnection, packet: GipPacket) {
+        if (connection !== controller.get()) {
+            return sendError(connection, packet, "CONTROLLER_REQUIRED", "Only OrbitX can send call signaling.")
+        }
+        try {
+            validateCallSignal(packet)
+            val payload = JSONObject(String(packet.data, Charsets.UTF_8))
+            val callId = payload.getString("call_id")
+            val testClient = callTestConnections[callId]?.takeUnless { it.isClosed.get() }
+            val target = testClient
+                ?: peerConnection.get()?.takeUnless { it.isClosed.get() }
+                ?: connectPeerConnection()
+            target.write(packet)
+            if (
+                target === testClient &&
+                payload.optString("action") in setOf("decline", "hangup")
+            ) {
+                callTestConnections.remove(callId, target)
+            }
+        } catch (error: Exception) {
+            sendError(
+                connection,
+                packet,
+                "CALL_PEER_UNAVAILABLE",
+                error.message ?: "Could not connect to the paired call peer.",
+            )
+        }
+    }
+
+    private fun connectPeerConnection(): ClientConnection = synchronized(peerConnectLock) {
+        peerConnection.get()?.takeUnless { it.isClosed.get() }?.let { return it }
+
+        val interfaces = NetworkInterface.getNetworkInterfaces()
+            ?: error("The OrbitX VPN interface is unavailable.")
+        val localAddress = Collections.list(interfaces)
+            .asSequence()
+            .filter { it.isUp && !it.isLoopback }
+            .flatMap { it.interfaceAddresses.asSequence() }
+            .mapNotNull { it.address as? Inet4Address }
+            .firstOrNull {
+                it.hostAddress == VPN_MASTER_IP || it.hostAddress == VPN_SLAVE_IP
+            } ?: error("The OrbitX VPN interface is not connected.")
+        val remoteAddress = if (localAddress.hostAddress == VPN_MASTER_IP) {
+            VPN_SLAVE_IP
+        } else {
+            VPN_MASTER_IP
+        }
+        val socket = Socket()
+        socket.connect(
+            java.net.InetSocketAddress(remoteAddress, VPN_API_PORT),
+            PEER_CONNECT_TIMEOUT_MS,
+        )
+        socket.tcpNoDelay = true
+        socket.soTimeout = PEER_CONNECT_TIMEOUT_MS
+        val peer = ClientConnection(socket).apply { isPeer = true }
+        check(peer.isVpnPeer) { "The peer connection did not use the paired VPN tunnel." }
+        try {
+            peer.write(
+                GipPacket(
+                    type = MSG_HELLO,
+                    requestId = 1L,
+                    data = JSONObject()
+                        .put("client", CLIENT_VPN_PEER)
+                        .put("client_version", "1.0.0")
+                        .put("capabilities", JSONArray().put("call"))
+                        .toString()
+                        .toByteArray(Charsets.UTF_8),
+                ),
+            )
+            val welcome = GipPacketCodec.read(peer.input)
+            require(welcome.type == MSG_WELCOME && welcome.requestId == 1L) {
+                "The paired Cobra API rejected the call connection."
+            }
+            socket.soTimeout = 0
+        } catch (error: Exception) {
+            peer.close()
+            throw error
+        }
+
+        peerConnection.getAndSet(peer)?.takeIf { it !== peer }?.close()
+        connections.add(peer)
+        Thread({
+            try {
+                while (!peer.isClosed.get()) {
+                    dispatch(peer, GipPacketCodec.read(peer.input))
+                }
+            } catch (error: Exception) {
+                if (!peer.isClosed.get()) Log.w(TAG, "Cobra API peer disconnected.", error)
+            } finally {
+                connections.remove(peer)
+                peerConnection.compareAndSet(peer, null)
+                peer.close()
+            }
+        }, "CobraApiCallPeer").apply {
+            isDaemon = true
+            start()
+        }
+        peer
     }
 
     private fun handleCommand(connection: ClientConnection, packet: GipPacket) {
@@ -966,6 +1191,7 @@ class CobraApiService : Service() {
         val isClosed = AtomicBoolean(false)
         @Volatile var isController = false
         @Volatile var isPeer = false
+        @Volatile var isCallTestClient = false
         val isLoopback: Boolean = socket.inetAddress.isLoopbackAddress
         val isVpnPeer: Boolean = isVpnPeerAddressPair(
             socket.localAddress.hostAddress?.substringBefore('%').orEmpty(),
@@ -1166,6 +1392,7 @@ class CobraApiService : Service() {
         private const val NOTIFICATION_ID = 8120
         private const val MAX_CLIENTS = 8
         private const val VPN_API_PORT = 45832
+        private const val PEER_CONNECT_TIMEOUT_MS = 5_000
         private const val VPN_MASTER_IP = "10.70.70.250"
         private const val VPN_SLAVE_IP = "10.70.70.251"
         private const val DEFAULT_COLUMNS = 80
@@ -1178,6 +1405,8 @@ class CobraApiService : Service() {
         private const val COMMAND_OUTPUT_DRAIN_MS = 2_000L
         private const val COMMAND_WORKER_COUNT = 2
         private const val COMMAND_QUEUE_CAPACITY = 16
+        private const val MAX_CALL_ID_LENGTH = 128
+        private const val MAX_CALL_TEST_SESSIONS = 8
         private const val MAX_PENDING_ARAN_PACKETS = 64
         private const val MAX_PENDING_ARAN_PACKET_BYTES = 2 * 1024 * 1024
         private const val PACKET_ACK_RETRY_MS = 5_000L
@@ -1191,6 +1420,8 @@ class CobraApiService : Service() {
         private const val CLIENT_ORBITX = "orbitx"
         private const val CLIENT_VPN_PEER = "orbitx-peer"
         private const val CLIENT_LAN_TTS = "orbitx-tts"
+        private const val CLIENT_CALL_TEST = "orbitx-call-test"
+        private const val CALL_TEST_TOKEN = "orbitx-call-test-debug-only"
 
         const val MSG_GET_SESSION = 1
         const val MSG_SESSION_READY = 2
@@ -1207,6 +1438,8 @@ class CobraApiService : Service() {
         private const val MSG_TTY_RESIZE = 0x0203
         private const val MSG_TTY_CLOSE = 0x0204
         private const val MSG_TTS_REQUEST = 0x0300
+        private const val MSG_CALL = 0x0900
+        private const val MSG_CALL_ANSWER = 0x0901
         private const val MSG_PROCESS_EVENT = 0x0403
         private const val MSG_SYSTEM_EVENT = 0x0500
         private const val ACTION_WAKE_ARAN = "com.sivamaniv.aran.action.COBRA_PACKET_PENDING"

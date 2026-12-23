@@ -1,12 +1,16 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:aran/helper/frp_config.dart';
+import 'package:aran/ipc/IPC_helper.dart';
+import 'package:aran/ipc/ghost_ipc.dart';
 import 'package:aran/models/input_item.dart';
 import 'package:aran/models/proxies_model.dart';
 import 'package:aran/screens/installed_apps_screen.dart';
+import 'package:aran/screens/call_screen.dart';
 import 'package:aran/screens/settings_screen.dart';
 import 'package:aran/screens/terminal_screen.dart';
 import 'package:aran/screens/webview.page.dart';
@@ -31,12 +35,14 @@ class MyHomePage extends StatefulWidget {
   State<MyHomePage> createState() => _MyHomePageState();
 }
 
-class _MyHomePageState extends State<MyHomePage> {
+class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
   VpnController controller = VpnController();
   StreamSubscription<Uint8List>? _subs;
   StreamSubscription<Map<String, dynamic>>? _vpnStatusSub;
   StreamSubscription<Map<String, dynamic>>? _deviceLockSub;
   StreamSubscription<String>? _vpnLogSub;
+  StreamSubscription<GipPacket>? _callSignalSub;
+  Future<void> _callSignalLifecycleTransition = Future<void>.value();
   final PageController _vpnDetailsPageController = PageController();
   final ScrollController _vpnLogScrollController = ScrollController();
   final ValueNotifier<List<String>> _vpnLogs = ValueNotifier([]);
@@ -47,6 +53,9 @@ class _MyHomePageState extends State<MyHomePage> {
   bool vpnEnabled = false;
   bool vpnTransitioning = false;
   bool _internetModeEnabled = false;
+  bool _callScreenOpen = false;
+  bool _callScreenReady = false;
+  final List<GipPacket> _pendingCallSignals = [];
   final PageController pageController = PageController(initialPage: 0);
   bool showLay = false;
   bool isMaster = false;
@@ -116,6 +125,13 @@ class _MyHomePageState extends State<MyHomePage> {
                                       fontWeight: FontWeight.bold,
                                     ),
                                   ),
+                                ),
+                                IconButton(
+                                  tooltip: 'Call paired device',
+                                  onPressed: !Platform.isAndroid
+                                      ? null
+                                      : _openPeerCall,
+                                  icon: const Icon(Icons.call),
                                 ),
                                 IconButton(
                                   tooltip: 'VPN logs',
@@ -841,7 +857,7 @@ class _MyHomePageState extends State<MyHomePage> {
         backgroundColor: Color.fromRGBO(13, 26, 16, 1),
         mini: true,
         tooltip: 'Activate VPN',
-        child: const Icon(Icons.tune, color: Color.fromRGBO(0, 255, 65, 1),),
+        child: const Icon(Icons.tune, color: Color.fromRGBO(0, 255, 65, 1)),
       ),
     );
   }
@@ -895,8 +911,12 @@ class _MyHomePageState extends State<MyHomePage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _ensureUuidStored();
     _loadInternetMode();
+    if (Platform.isAndroid) {
+      _callSignalLifecycleTransition = _listenForCallSignals();
+    }
     service.listening.listen((on) {
       debugPrint("executing");
       if (on) {
@@ -1021,8 +1041,32 @@ class _MyHomePageState extends State<MyHomePage> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!Platform.isAndroid) return;
+    if (kDebugMode) {
+      debugPrint(
+        'Call signaling lifecycle: ${state.name}, active=$_callScreenOpen',
+      );
+    }
+    _callSignalLifecycleTransition = _callSignalLifecycleTransition
+        .catchError((Object error) {
+          debugPrint('Call signaling lifecycle transition failed: $error');
+        })
+        .then((_) async {
+          if (!mounted) return;
+          if (state == AppLifecycleState.resumed) {
+            await _listenForCallSignals();
+          } else if (!_callScreenOpen) {
+            await _stopCallSignalListener();
+          }
+        });
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     service.destroy();
+    _callSignalSub?.cancel();
     _vpnStatusSub?.cancel();
     _deviceLockSub?.cancel();
     _vpnLogSub?.cancel();
@@ -1032,6 +1076,96 @@ class _MyHomePageState extends State<MyHomePage> {
     _vpnLogScrollController.dispose();
     _vpnLogs.dispose();
     super.dispose();
+  }
+
+  Future<void> _listenForCallSignals() async {
+    if (_callSignalSub != null) return;
+    final subscription = cobraApiService.onCallSignal.listen(
+      (packet) => unawaited(_handleCallSignal(packet)),
+      onError: (Object error) => debugPrint('Call signaling error: $error'),
+    );
+    _callSignalSub = subscription;
+    try {
+      await connectCobraApi();
+    } catch (error) {
+      await subscription.cancel();
+      if (identical(_callSignalSub, subscription)) _callSignalSub = null;
+      debugPrint('Cobra API call signaling is unavailable: $error');
+    }
+  }
+
+  Future<void> _stopCallSignalListener() async {
+    if (kDebugMode) debugPrint('Disconnecting background call signaling.');
+    await _callSignalSub?.cancel();
+    _callSignalSub = null;
+    await cobraApiService.disconnect();
+  }
+
+  Future<void> _handleCallSignal(GipPacket packet) async {
+    Map<String, dynamic> payload;
+    try {
+      payload = packet.json();
+    } catch (error) {
+      debugPrint('Ignoring invalid incoming call: $error');
+      return;
+    }
+    if (_callScreenOpen) {
+      if (packet.type == GipMessage.call && payload['action'] == 'offer') {
+        final callId = payload['call_id'];
+        if (callId is! String || callId.isEmpty) return;
+        await cobraApiService.sendCallSignal(
+          type: GipMessage.callAnswer,
+          streamId: packet.streamId,
+          payload: {'call_id': callId, 'action': 'decline'},
+        );
+        await cobraApiService.acknowledgeCallSignal(packet);
+        return;
+      }
+      if (!_callScreenReady) _pendingCallSignals.add(packet);
+      return;
+    }
+    if (packet.type != GipMessage.call || payload['action'] != 'offer') return;
+    _callScreenOpen = true;
+    await Navigator.of(context)
+        .push<void>(
+          MaterialPageRoute<void>(
+            builder: (_) => CallScreen(
+              incomingPacket: packet,
+              bufferedSignals: _pendingCallSignals,
+              onReady: () => _callScreenReady = true,
+            ),
+          ),
+        )
+        .whenComplete(() {
+          _callScreenOpen = false;
+          _callScreenReady = false;
+          _pendingCallSignals.clear();
+        });
+  }
+
+  Future<void> _openPeerCall() async {
+    if (!tunnelConnected) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Connect the VPN peer before calling.')),
+      );
+      return;
+    }
+    if (_callScreenOpen) return;
+    _callScreenOpen = true;
+    await Navigator.of(context)
+        .push<void>(
+          MaterialPageRoute<void>(
+            builder: (_) => CallScreen(
+              bufferedSignals: _pendingCallSignals,
+              onReady: () => _callScreenReady = true,
+            ),
+          ),
+        )
+        .whenComplete(() {
+          _callScreenOpen = false;
+          _callScreenReady = false;
+          _pendingCallSignals.clear();
+        });
   }
 
   Future<String> _ensurePairingHash() async {

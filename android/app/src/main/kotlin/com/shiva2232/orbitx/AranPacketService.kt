@@ -139,8 +139,8 @@ class AranPacketService : Service() {
 
     private fun handlePacket(connection: AranGipClient, packet: AranGipPacket) {
         if (
-            packet.type in setOf(MSG_TTS_REQUEST, MSG_COMMAND) &&
-            shouldHandOffToActivity(connection)
+            packet.type in setOf(MSG_TTS_REQUEST, MSG_COMMAND, MSG_CALL) &&
+            shouldHandOffToActivity(connection, packet)
         ) {
             return
         }
@@ -161,13 +161,23 @@ class AranPacketService : Service() {
         }
     }
 
-    private fun shouldHandOffToActivity(connection: AranGipClient): Boolean {
+    private fun shouldHandOffToActivity(
+        connection: AranGipClient,
+        packet: AranGipPacket,
+    ): Boolean {
+        if (packet.type == MSG_CALL && !isIncomingCallOffer(packet)) return false
         if (MainActivity.isVisible) {
             handOffToActivity(connection)
             return true
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
             return false
+        }
+
+        if (packet.type == MSG_CALL) {
+            val opened = promptForIncomingCall(connection, packet)
+            if (opened) handOffToActivity(connection)
+            return opened
         }
 
         val opened = when (AranOverlayConfig.launchMode(this)) {
@@ -182,6 +192,92 @@ class AranPacketService : Service() {
         }
         if (opened) handOffToActivity(connection)
         return opened
+    }
+
+    private fun promptForIncomingCall(
+        connection: AranGipClient,
+        packet: AranGipPacket,
+    ): Boolean {
+        val payload = try {
+            JSONObject(String(packet.data, Charsets.UTF_8))
+        } catch (error: Exception) {
+            sendError(connection, packet, "INVALID_CALL_SIGNAL", error.message ?: "Invalid call offer.")
+            return true
+        }
+        val callId = payload.optString("call_id")
+        if (callId.isBlank()) {
+            sendError(connection, packet, "INVALID_CALL_SIGNAL", "Incoming call has no call_id.")
+            return true
+        }
+
+        val response = CountDownLatch(1)
+        val answer = AtomicBoolean(false)
+        val declined = AtomicBoolean(false)
+        launchDecisionLatch = response
+        val decline = {
+            if (declined.compareAndSet(false, true)) {
+                try {
+                    connection.send(
+                        AranGipPacket.json(
+                            type = MSG_CALL_ANSWER,
+                            streamId = packet.streamId,
+                            value = mapOf("call_id" to callId, "action" to "decline"),
+                        ),
+                    )
+                    connection.send(
+                        AranGipPacket.json(
+                            type = MSG_RESPONSE,
+                            flags = FLAG_RESPONSE,
+                            streamId = packet.streamId,
+                            requestId = packet.requestId,
+                            value = mapOf("accepted" to false),
+                        ),
+                    )
+                } catch (error: Exception) {
+                    Log.e(TAG, "Could not decline the incoming call.", error)
+                }
+            }
+        }
+        AranActivityOverlay.showPrompt(
+            this,
+            onOpen = {
+                try {
+                    startActivity(activityIntent())
+                    answer.set(true)
+                } catch (error: Exception) {
+                    Log.w(TAG, "Could not open Aran to answer a call.", error)
+                    decline()
+                } finally {
+                    response.countDown()
+                }
+            },
+            onContinueInBackground = {
+                decline()
+                response.countDown()
+            },
+            onShown = { shown ->
+                if (!shown) response.countDown()
+            },
+            message = "Incoming call",
+            openLabel = "Answer",
+            continueLabel = "Decline",
+        )
+        try {
+            response.await(PROMPT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        } finally {
+            launchDecisionLatch = null
+            AranActivityOverlay.dismiss(this)
+        }
+        if (!answer.get()) decline()
+        return true
+    }
+
+    private fun isIncomingCallOffer(packet: AranGipPacket): Boolean = try {
+        JSONObject(String(packet.data, Charsets.UTF_8)).optString("action") == "offer"
+    } catch (_: Exception) {
+        false
     }
 
     private fun launchAutomatically(): Boolean {
@@ -570,6 +666,8 @@ class AranPacketService : Service() {
         const val MSG_ERROR = 0x0006
         const val MSG_COMMAND = 0x0100
         const val MSG_TTS_REQUEST = 0x0300
+        const val MSG_CALL = 0x0900
+        const val MSG_CALL_ANSWER = 0x0901
         const val MSG_SYSTEM_EVENT = 0x0500
         const val FLAG_RESPONSE = 1
         const val FLAG_ERROR = 1 shl 1
@@ -617,7 +715,7 @@ private class AranGipClient(private val socket: Socket) : Closeable {
                 value = mapOf(
                     "client" to "orbitx",
                     "client_version" to "1.0.0",
-                    "capabilities" to listOf("android", "tts", "command"),
+                    "capabilities" to listOf("android", "tts", "command", "call"),
                     "auth_token" to token,
                 ),
             ),

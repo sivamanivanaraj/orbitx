@@ -56,6 +56,9 @@ internal object AranActivityOverlay {
         onOpen: () -> Unit,
         onContinueInBackground: () -> Unit,
         onShown: (Boolean) -> Unit,
+        message: String = "A request is ready. Open Aran to continue?",
+        openLabel: String = "Open Aran",
+        continueLabel: String = "Continue in background",
     ) {
         mainHandler.post {
             removeOverlay()
@@ -63,7 +66,7 @@ internal object AranActivityOverlay {
             val panel = panel(appContext)
             panel.addView(
                 TextView(appContext).apply {
-                    text = "A request is ready. Open Aran to continue?"
+                    text = message
                     setTextColor(Color.WHITE)
                     textSize = 17f
                 },
@@ -74,7 +77,7 @@ internal object AranActivityOverlay {
             }
             actions.addView(
                 Button(appContext).apply {
-                    text = "Open Aran"
+                    text = openLabel
                     setOnClickListener {
                         removeOverlay()
                         onOpen()
@@ -84,7 +87,7 @@ internal object AranActivityOverlay {
             )
             actions.addView(
                 Button(appContext).apply {
-                    text = "Continue in background"
+                    text = continueLabel
                     setOnClickListener {
                         removeOverlay()
                         onContinueInBackground()

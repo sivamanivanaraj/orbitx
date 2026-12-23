@@ -70,8 +70,9 @@ The VPN's per-app policy is part of the requirement:
      outside that subnet, except the paired VPN IP tuple (`10.70.70.250` /
      `10.70.70.251`); the VPN tunnel authenticates peer network access. The
      local token is not given to the peer.
-   - Peer GIP clients may send TTS and allowlisted Android service commands.
-     Reject peer PTY, shell execution, and other packet types.
+   - Peer GIP clients may send TTS, allowlisted Android service commands, and
+     call signaling (`MsgCall` / `MsgCallAnswer`). Reject peer PTY and shell
+     execution.
    - Preserve one reader per connection and serialized writes. TTS requests
      are queued with a limit; command execution uses a bounded worker queue;
      PTY output is forwarded as binary GIP data.
@@ -104,6 +105,9 @@ The VPN's per-app policy is part of the requirement:
      the persistent controller GIP connection. OrbitX invokes its existing
      native TTS implementation. Route `MsgCommand` to OrbitX and return
      correlated responses to the peer.
+   - `MsgWelcome.ice_servers` provides STUN configuration. Cobra API relays
+     `MsgCall` / `MsgCallAnswer` through the paired VPN TCP link, while
+     Flutter WebRTC negotiates direct media outside the VPN.
    - Route VPN, FRP, and installed-app operations through correlated GIP
      commands; OrbitX dispatches the allowlisted native operation and returns
      its response over GIP.
@@ -124,6 +128,7 @@ type cannot represent a required operation:
 | Interactive terminal | `MsgTTYOpen`, `MsgTTYInput`, `MsgTTYOutput`, `MsgTTYResize`, `MsgTTYClose` |
 | TTS | `MsgTTSRequest` |
 | Process lifecycle | `MsgProcessStart`, `MsgProcessStop`, `MsgProcessStatus`, `MsgProcessEvent` |
+| Peer call signaling | `MsgCall`, `MsgCallAnswer` |
 
 Current payload and identity rules:
 
@@ -131,11 +136,19 @@ Current payload and identity rules:
   signature-bootstrapped session token. Peer clients use
   `MsgHello.client = "orbitx-peer"` with no OrbitX token and are admitted only
   when the accepted TCP local/remote addresses are the paired VPN IPs.
+  Debug builds also provide a test-only `orbitx-call-test` identity with a
+  shared development token; it is restricted to private-subnet call signaling
+  and rejected by production builds.
   LAN TTS clients use `MsgHello.client = "orbitx-tts"` without a token and are
   accepted only from the same directly connected RFC1918 subnet; they may
   send only `MsgTTSRequest`.
 - `MsgTTSRequest` carries JSON `{ "text": "...", "voice": "..." }`; voice is
   optional. It is forwarded to OrbitX as a one-way request.
+- `MsgCall` (`0x0900`) carries `offer`, `candidate`, and `hangup` actions.
+  `MsgCallAnswer` (`0x0901`) carries `answer`, `candidate`, `decline`, and
+  `hangup`. Call packets use JSON with a shared `call_id`; SDP and ICE
+  candidates are signaling only. Cobra API includes `ice_servers` in
+  `MsgWelcome`, and Flutter WebRTC negotiates direct media outside the VPN.
 - `MsgCommand` uses a nonzero request ID. Shell execution uses
   `{ "operation": "execute", "command": "...", "working_directory": "..." }`.
   Native operations use `{ "target": "android|installed_apps",

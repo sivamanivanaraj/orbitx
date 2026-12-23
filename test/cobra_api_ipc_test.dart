@@ -174,4 +174,93 @@ void main() {
       'truncated': false,
     });
   });
+
+  test(
+    'GIP call signaling carries ICE configuration and can be acknowledged',
+    () async {
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final service = CobraService();
+      final callSignal = Completer<GipPacket>();
+      final acknowledgement = Completer<GipPacket>();
+      final signalSubscription = service.onCallSignal.listen(
+        callSignal.complete,
+      );
+      Socket? acceptedSocket;
+
+      final acceptSubscription = server.listen((socket) {
+        acceptedSocket = socket;
+        final decoder = GipStreamDecoder();
+        socket.listen((bytes) {
+          for (final packet in decoder.add(bytes)) {
+            if (packet.type == GipMessage.hello) {
+              final frames = BytesBuilder()
+                ..add(
+                  GipPacket.json(
+                    type: GipMessage.welcome,
+                    flags: GipFlags.response,
+                    requestId: packet.requestId,
+                    value: {
+                      'protocol_version': gipProtocolVersion,
+                      'ice_servers': [
+                        {
+                          'urls': ['stun:stun.example.test:3478'],
+                        },
+                      ],
+                    },
+                  ).encode(),
+                )
+                ..add(
+                  GipPacket.json(
+                    type: GipMessage.call,
+                    streamId: 7,
+                    requestId: 77,
+                    value: {
+                      'call_id': 'call-7',
+                      'action': 'offer',
+                      'sdp_type': 'offer',
+                      'sdp': 'test-sdp',
+                    },
+                  ).encode(),
+                );
+              socket.add(frames.takeBytes());
+            } else if (packet.type == GipMessage.response &&
+                packet.requestId == 77 &&
+                !acknowledgement.isCompleted) {
+              acknowledgement.complete(packet);
+            }
+          }
+        });
+      });
+
+      addTearDown(() async {
+        await service.dispose();
+        await signalSubscription.cancel();
+        await acceptSubscription.cancel();
+        acceptedSocket?.destroy();
+        await server.close();
+      });
+
+      await service.connectTcp(
+        host: InternetAddress.loopbackIPv4.address,
+        port: server.port,
+        authToken: 'test-session-token',
+      );
+
+      expect(service.iceServers, [
+        {
+          'urls': ['stun:stun.example.test:3478'],
+        },
+      ]);
+      final offer = await callSignal.future.timeout(const Duration(seconds: 2));
+      expect(offer.type, GipMessage.call);
+      expect(offer.streamId, 7);
+      expect(offer.json()['call_id'], 'call-7');
+      await service.acknowledgeCallSignal(offer);
+      final ack = await acknowledgement.future.timeout(
+        const Duration(seconds: 2),
+      );
+      expect(ack.requestId, 77);
+      expect(ack.json()['accepted'], isTrue);
+    },
+  );
 }

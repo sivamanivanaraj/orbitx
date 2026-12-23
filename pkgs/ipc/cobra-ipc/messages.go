@@ -48,6 +48,11 @@ const (
 
 	// Extensions/plugins: 0x0800–0x08FF.
 	MsgExtension MessageType = 0x0800
+
+	// Peer-to-peer call signaling: 0x0900–0x09FF. Media is exchanged directly
+	// by WebRTC; GIP carries only call setup and ICE signaling.
+	MsgCall       MessageType = 0x0900
+	MsgCallAnswer MessageType = 0x0901
 )
 
 // Flags are bit fields shared by all message types.

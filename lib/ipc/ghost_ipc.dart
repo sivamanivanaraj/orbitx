@@ -44,6 +44,9 @@ abstract final class GipMessage {
   static const int fileEnd = 0x0702;
 
   static const int extension = 0x0800;
+
+  static const int call = 0x0900;
+  static const int callAnswer = 0x0901;
 }
 
 abstract final class GipFlags {

@@ -60,6 +60,8 @@ class CobraService {
       StreamController<GipPacket>.broadcast();
   final StreamController<GipPacket> _ttsRequests =
       StreamController<GipPacket>.broadcast();
+  final StreamController<GipPacket> _callSignals =
+      StreamController<GipPacket>.broadcast();
   final StreamController<Object> _errors = StreamController<Object>.broadcast();
   final StreamController<void> _disconnections =
       StreamController<void>.broadcast();
@@ -68,6 +70,7 @@ class CobraService {
   final Map<int, _PtyEventStreams> _ptyStreams = {};
   final Map<String, CobraPacketHandler> _customReceivers = {};
   final Map<int, int> _outgoingSequences = {};
+  List<Map<String, dynamic>> _iceServers = const [];
   CobraCommandHandler? _commandHandler;
 
   Future<void> _writeTail = Future<void>.value();
@@ -82,6 +85,8 @@ class CobraService {
   Stream<GipPacket> get onPtyOutput => _ptyOutput.stream;
   Stream<GipPacket> get onProcessEvent => _processEvents.stream;
   Stream<GipPacket> get onTtsRequest => _ttsRequests.stream;
+  Stream<GipPacket> get onCallSignal => _callSignals.stream;
+  List<Map<String, dynamic>> get iceServers => List.unmodifiable(_iceServers);
   Stream<Object> get errors => _errors.stream;
   Stream<void> get onDisconnected => _disconnections.stream;
 
@@ -120,12 +125,19 @@ class CobraService {
     );
     attachSocket(socket);
     try {
-      await hello(
+      final welcome = await hello(
         client: client,
         clientVersion: '1.0.0',
         authToken: authToken,
-        capabilities: const ['android', 'tty', 'tts', 'process'],
+        capabilities: const ['android', 'tty', 'tts', 'process', 'call'],
       );
+      final rawIceServers = welcome.json()['ice_servers'];
+      if (rawIceServers is List) {
+        _iceServers = rawIceServers
+            .whereType<Map<String, dynamic>>()
+            .map((server) => Map<String, dynamic>.from(server))
+            .toList(growable: false);
+      }
     } catch (_) {
       await disconnect();
       rethrow;
@@ -412,6 +424,27 @@ class CobraService {
     );
   }
 
+  Future<void> sendCallSignal({
+    required int type,
+    required int streamId,
+    required Map<String, dynamic> payload,
+  }) {
+    if (type != GipMessage.call && type != GipMessage.callAnswer) {
+      return Future.error(ArgumentError.value(type, 'type'));
+    }
+    return send(GipPacket.json(type: type, streamId: streamId, value: payload));
+  }
+
+  Future<void> acknowledgeCallSignal(GipPacket packet) => send(
+    GipPacket.json(
+      type: GipMessage.response,
+      flags: GipFlags.response,
+      streamId: packet.streamId,
+      requestId: packet.requestId,
+      value: const {'accepted': true},
+    ),
+  );
+
   void registerCustomReceiver(String name, CobraPacketHandler handler) {
     if (name.isEmpty) throw ArgumentError.value(name, 'name');
     _customReceivers[name] = handler;
@@ -499,6 +532,10 @@ class CobraService {
         break;
       case GipMessage.ttsRequest:
         _ttsRequests.add(packet);
+        break;
+      case GipMessage.call:
+      case GipMessage.callAnswer:
+        _callSignals.add(packet);
         break;
       case GipMessage.extension:
         _dispatchCustom(packet);
@@ -601,6 +638,8 @@ class CobraService {
     return id;
   }
 
+  int allocateStreamId() => _allocateStreamId();
+
   void _failPending(Object error) {
     for (final completer in _pending.values) {
       if (!completer.isCompleted) completer.completeError(error);
@@ -628,6 +667,7 @@ class CobraService {
     await _ptyOutput.close();
     await _processEvents.close();
     await _ttsRequests.close();
+    await _callSignals.close();
     await _errors.close();
     await _disconnections.close();
   }

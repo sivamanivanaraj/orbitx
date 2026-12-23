@@ -49,3 +49,7 @@ This is trust-on-first-use (TOFU): after the initial pairing, a different device
 - The real-time browser encoder uses WebCodecs and an AudioWorklet, so a current Chrome/Edge build is required. Camera/microphone permissions still require HTTPS (except localhost).
 - A trusted HTTPS certificate is required for browser camera/microphone permissions outside localhost. Both devices must trust the certificate and use a URL matching its subject alternative names.
 - The server automatically queues first-time devices by role and permanently records each initial A/B pair. Later sessions require the pinned browser keys. The server is trusted for pairing, messaging, and media relay.
+
+For Android Flutter WebRTC development over a local hotspot, see the
+[Windows call-test peer](./windows-peer/README.md). It requires a debug Cobra
+API build and does not enable LAN call signaling in production.

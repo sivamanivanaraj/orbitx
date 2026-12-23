@@ -39,10 +39,40 @@ type Hello struct {
 
 // Welcome is the server handshake response.
 type Welcome struct {
-	Server          string   `json:"server"`
-	ServerVersion   string   `json:"server_version"`
-	ProtocolVersion uint8    `json:"protocol_version"`
-	Capabilities    []string `json:"capabilities,omitempty"`
+	Server          string      `json:"server"`
+	ServerVersion   string      `json:"server_version"`
+	ProtocolVersion uint8       `json:"protocol_version"`
+	Capabilities    []string    `json:"capabilities,omitempty"`
+	ICEServers      []ICEServer `json:"ice_servers,omitempty"`
+}
+
+// ICEServer describes a STUN or TURN server used for direct WebRTC calls.
+type ICEServer struct {
+	URLs       []string `json:"urls"`
+	Username   string   `json:"username,omitempty"`
+	Credential string   `json:"credential,omitempty"`
+}
+
+// CallSignal carries a call offer, ICE candidate, or hangup over GIP.
+type CallSignal struct {
+	CallID        string  `json:"call_id"`
+	Action        string  `json:"action"`
+	SDPType       string  `json:"sdp_type,omitempty"`
+	SDP           string  `json:"sdp,omitempty"`
+	Candidate     string  `json:"candidate,omitempty"`
+	SDPMid        string  `json:"sdp_mid,omitempty"`
+	SDPMLineIndex *uint16 `json:"sdp_mline_index,omitempty"`
+}
+
+// CallAnswer carries an answer, ICE candidate, decline, or hangup over GIP.
+type CallAnswer struct {
+	CallID        string  `json:"call_id"`
+	Action        string  `json:"action"`
+	SDPType       string  `json:"sdp_type,omitempty"`
+	SDP           string  `json:"sdp,omitempty"`
+	Candidate     string  `json:"candidate,omitempty"`
+	SDPMid        string  `json:"sdp_mid,omitempty"`
+	SDPMLineIndex *uint16 `json:"sdp_mline_index,omitempty"`
 }
 
 // TTSRequest asks the receiver to synthesize text on its local speech engine.

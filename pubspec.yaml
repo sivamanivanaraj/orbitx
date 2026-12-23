@@ -60,6 +60,8 @@ dependencies:
   device_info_plus: ^11.5.0
   three_js: ^0.3.0
 
+  #communication
+  flutter_webrtc: ^1.8.0
 
 dev_dependencies:
   flutter_test:

@@ -86,6 +86,19 @@ err := cobra.Write(&gip.CobraPayload{
 `StreamID` identifies a logical session. Use a distinct stream ID for each
 terminal or TTS request stream.
 
+### Peer call signaling
+
+`MsgCall` (`0x0900`) and `MsgCallAnswer` (`0x0901`) carry JSON call signaling
+between OrbitX peers through Cobra API. Payloads contain a stable `call_id`
+and an `action`: `offer`, `candidate`, or `hangup` for `MsgCall`; `answer`,
+`candidate`, `decline`, or `hangup` for `MsgCallAnswer`. SDP is carried in
+`sdp`; trickle ICE fields use `candidate`, `sdp_mid`, and `sdp_mline_index`.
+Cobra API supplies the configured `ice_servers` array in `MsgWelcome`.
+
+These messages never carry media. Flutter WebRTC negotiates ICE using that
+configuration and sends audio/video directly between apps; OrbitX is excluded
+from the VPN as configured by the Android VPN service.
+
 ## Server
 
 The package deliberately exposes a transport-neutral `New(net.Conn)` constructor.
