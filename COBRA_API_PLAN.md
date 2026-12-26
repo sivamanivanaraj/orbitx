@@ -56,8 +56,8 @@ The VPN's per-app policy is part of the requirement:
      assume root, bypass VPN consent, or access OrbitX's private files.
 
 2. **GIP transport and peer access** (implemented)
-   - Use one GIP v1 TCP listener on `0.0.0.0:45832`. OrbitX connects to
-     `127.0.0.1:45832` and keeps a persistent controller connection; the
+   - Use one GIP v1 TCP listener on `0.0.0.0:18328`. OrbitX connects to
+     `127.0.0.1:18328` and keeps a persistent controller connection; the
      paired VPN peer connects to this same listener at OrbitX's VPN IP.
      Control messages use JSON; terminal input/output use binary payloads.
    - Do not reuse the Flutter-owned private Unix socket as the
@@ -203,7 +203,7 @@ and document protocol changes in `pkgs/ipc/cobra-ipc`.
      used by this APK, so Google Services Gradle configuration is not applied.
    - On a device, install Cobra API before OrbitX, start the VPN, confirm
      OrbitX bypasses it while Cobra API remains routed through it, and verify
-     the paired peer can reach port `45832` at OrbitX's VPN IP.
+     the paired peer can reach port `18328` at OrbitX's VPN IP.
    - Verify peer TTS reaches OrbitX's native TTS through GIP, plus correlated
      peer service-command responses. Confirm same-subnet LAN TTS succeeds
      with the current token, while missing-token, off-subnet, and non-TTS LAN

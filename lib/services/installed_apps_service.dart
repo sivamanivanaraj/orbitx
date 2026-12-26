@@ -31,6 +31,16 @@ class InstalledAppsService {
         .toList(growable: false);
   }
 
+  static Future<bool> isInstalled(String packageName) async {
+    final installed = await _channel.invokeMethod<bool>('isInstalled', {
+      'packageName': packageName,
+    });
+    if (installed == null) {
+      throw const FormatException('Android returned no package status.');
+    }
+    return installed;
+  }
+
   static Future<Uint8List?> getIcon(String packageName) {
     final cachedIcon = _iconCache.remove(packageName);
     if (cachedIcon != null) {

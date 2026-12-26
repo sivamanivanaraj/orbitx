@@ -18,7 +18,7 @@ for a local debug build.
 4. From this directory, run:
 
    ```powershell
-   go run . -cobra 10.202.91.190:45832
+   go run . -cobra 10.202.91.190:18328
    ```
 
 5. On the phone, tap **Answer** in the incoming-call overlay, then tap

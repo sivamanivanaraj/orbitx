@@ -37,6 +37,14 @@ class InstalledAppsBridge(private val context: Context) {
     private fun handleMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "getApps" -> runInBackground(result, ::getApps)
+            "isInstalled" -> {
+                val packageName = call.argument<String>("packageName")
+                if (packageName.isNullOrBlank()) {
+                    result.error("INVALID_ARGUMENT", "packageName is required", null)
+                } else {
+                    runInBackground(result) { isInstalled(packageName) }
+                }
+            }
             "getIcon" -> {
                 val packageName = call.argument<String>("packageName")
                 if (packageName.isNullOrBlank()) {
@@ -87,6 +95,15 @@ class InstalledAppsBridge(private val context: Context) {
             }
             .sortedBy { it.getValue("name").lowercase(Locale.ROOT) }
             .toList()
+    }
+
+    private fun isInstalled(packageName: String): Boolean {
+        return try {
+            context.packageManager.getPackageInfo(packageName, 0)
+            true
+        } catch (_: PackageManager.NameNotFoundException) {
+            false
+        }
     }
 
     private fun getIcon(packageName: String): ByteArray {

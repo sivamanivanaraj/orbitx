@@ -23,6 +23,7 @@ import java.io.Closeable
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.Inet4Address
@@ -114,6 +115,8 @@ class CobraApiService : Service() {
     private var acceptThread: Thread? = null
     @Volatile
     private var servicePort: Int = 0
+    @Volatile
+    private var listenerStartError: String? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -190,7 +193,12 @@ class CobraApiService : Service() {
         val port = servicePort
         if (port == 0) {
             replyTo.send(Message.obtain(null, MSG_SESSION_ERROR).apply {
-                data = Bundle().apply { putString("message", "Cobra API listener is unavailable.") }
+                data = Bundle().apply {
+                    putString(
+                        "message",
+                        listenerStartError ?: "Cobra API listener is unavailable.",
+                    )
+                }
             })
             return true
         }
@@ -206,16 +214,23 @@ class CobraApiService : Service() {
     @Synchronized
     private fun ensureListener() {
         if (listener != null) return
-        val server = ServerSocket(
-            VPN_API_PORT,
-            MAX_CLIENTS,
-            InetAddress.getByName("0.0.0.0"),
-        )
-        listener = server
-        servicePort = VPN_API_PORT
-        acceptThread = Thread({ acceptClients(server) }, "CobraApiAccept").apply {
-            isDaemon = true
-            start()
+        try {
+            val server = ServerSocket(
+                VPN_API_PORT,
+                MAX_CLIENTS,
+                InetAddress.getByName("0.0.0.0"),
+            )
+            listener = server
+            servicePort = VPN_API_PORT
+            listenerStartError = null
+            acceptThread = Thread({ acceptClients(server) }, "CobraApiAccept").apply {
+                isDaemon = true
+                start()
+            }
+        } catch (error: IOException) {
+            servicePort = 0
+            listenerStartError = "Could not bind Cobra API port $VPN_API_PORT: ${error.message}"
+            Log.e(TAG, listenerStartError, error)
         }
     }
 
@@ -1391,7 +1406,7 @@ class CobraApiService : Service() {
         private const val NOTIFICATION_CHANNEL = "cobra_api"
         private const val NOTIFICATION_ID = 8120
         private const val MAX_CLIENTS = 8
-        private const val VPN_API_PORT = 45832
+        private const val VPN_API_PORT = 18328
         private const val PEER_CONNECT_TIMEOUT_MS = 5_000
         private const val VPN_MASTER_IP = "10.70.70.250"
         private const val VPN_SLAVE_IP = "10.70.70.251"

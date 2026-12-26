@@ -21,6 +21,9 @@ void main() {
                 'versionName': '1.0',
               },
             ],
+            'isInstalled' =>
+              (call.arguments as Map<Object?, Object?>)['packageName'] ==
+              'com.sivamaniv.cobra',
             'getIcon' => Uint8List.fromList([1, 2, 3]),
             _ => null,
           };
@@ -37,6 +40,18 @@ void main() {
 
     expect(apps.single.name, 'Orbit X');
     expect(calls.map((call) => call.method), ['getApps']);
+  });
+
+  test('checks for installed packages directly', () async {
+    final installed = await InstalledAppsService.isInstalled(
+      'com.sivamaniv.cobra',
+    );
+    final missing = await InstalledAppsService.isInstalled('missing.package');
+
+    expect(installed, isTrue);
+    expect(missing, isFalse);
+    expect(calls.map((call) => call.method), ['isInstalled', 'isInstalled']);
+    expect(calls.first.arguments, {'packageName': 'com.sivamaniv.cobra'});
   });
 
   test('loads each requested icon once and reuses the bounded cache', () async {

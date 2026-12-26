@@ -59,6 +59,7 @@ dependencies:
   #  wireguard_flutter_plus: ^1.0.7
   device_info_plus: ^11.5.0
   three_js: ^0.3.0
+  flutter_svg: ^2.6.0
 
   #communication
   flutter_webrtc: ^1.8.0
@@ -84,6 +85,7 @@ flutter:
     - assets/db/orbitx.db
     - assets/dist/
     - assets/dist/assets/
+    - assets/images/
   # The following line ensures that the Material Icons font is
   # included with your application, so that you can use the icons in
   # the material Icons class.

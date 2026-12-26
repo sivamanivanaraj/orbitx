@@ -27,7 +27,7 @@ const (
 )
 
 func main() {
-	address := flag.String("cobra", "192.168.43.1:45832", "Android Cobra API hotspot address")
+	address := flag.String("cobra", "192.168.43.1:18328", "Android Cobra API hotspot address")
 	token := flag.String("token", defaultToken, "debug-only Cobra API test token")
 	duration := flag.Duration("duration", 2*time.Minute, "maximum call test duration")
 	flag.Parse()

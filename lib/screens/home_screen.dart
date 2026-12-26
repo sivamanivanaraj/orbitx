@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:aran/components/animations/custom_pageview.dart';
+import 'package:aran/components/animations/tiles.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -17,6 +19,7 @@ import 'package:aran/screens/webview.page.dart';
 import 'package:aran/services/action_service.dart';
 import 'package:aran/services/device_lock_service.dart';
 import 'package:aran/services/frp_service.dart';
+import 'package:aran/services/installed_apps_service.dart';
 import 'package:aran/services/socket_service.dart';
 import 'package:aran/utils/tcp_utils.dart';
 import 'package:aran/vpn_controller.dart';
@@ -53,6 +56,8 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
   bool vpnEnabled = false;
   bool vpnTransitioning = false;
   bool _internetModeEnabled = false;
+  bool _cobraApiAvailable = !Platform.isAndroid;
+  int _currentHomePage = 0;
   bool _callScreenOpen = false;
   bool _callScreenReady = false;
   final List<GipPacket> _pendingCallSignals = [];
@@ -76,11 +81,14 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
         canPop: false,
         child: Stack(
           children: [
-            PageView(
+            CustomAnimatedPageView(
               controller: pageController,
-              children: [
+              onPageChanged: (index) {
+                _currentHomePage = _cobraApiAvailable || index == 0 ? index : 2;
+              },
+              pages: [
                 const InstalledAppsScreen(),
-                Xterm(),
+                if (_cobraApiAvailable) Xterm(),
                 WebView(),
                 // Container(color: Colors.black, child: ScriptPage()),
                 // WeatherScreen(),
@@ -126,13 +134,14 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
                                     ),
                                   ),
                                 ),
-                                IconButton(
-                                  tooltip: 'Call paired device',
-                                  onPressed: !Platform.isAndroid
-                                      ? null
-                                      : _openPeerCall,
-                                  icon: const Icon(Icons.call),
-                                ),
+                                if (_cobraApiAvailable)
+                                  IconButton(
+                                    tooltip: 'Call paired device',
+                                    onPressed: !Platform.isAndroid
+                                        ? null
+                                        : _openPeerCall,
+                                    icon: const Icon(Icons.call),
+                                  ),
                                 IconButton(
                                   tooltip: 'VPN logs',
                                   onPressed: () =>
@@ -915,7 +924,11 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
     _ensureUuidStored();
     _loadInternetMode();
     if (Platform.isAndroid) {
-      _callSignalLifecycleTransition = _listenForCallSignals();
+      _callSignalLifecycleTransition = _refreshCobraApiAvailability().then((
+        available,
+      ) async {
+        if (available) await _listenForCallSignals();
+      });
     }
     service.listening.listen((on) {
       debugPrint("executing");
@@ -1055,11 +1068,43 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
         .then((_) async {
           if (!mounted) return;
           if (state == AppLifecycleState.resumed) {
-            await _listenForCallSignals();
+            final available = await _refreshCobraApiAvailability();
+            if (available) {
+              await _listenForCallSignals();
+            } else {
+              await _stopCallSignalListener();
+            }
           } else if (!_callScreenOpen) {
             await _stopCallSignalListener();
           }
         });
+  }
+
+  Future<bool> _refreshCobraApiAvailability() async {
+    var available = false;
+    try {
+      available = await InstalledAppsService.isInstalled('com.sivamaniv.cobra');
+    } catch (error, stackTrace) {
+      debugPrint(
+        'Could not check Cobra API installation status: $error\n$stackTrace',
+      );
+    }
+    if (!mounted) return false;
+    if (_cobraApiAvailable != available) {
+      final pageIndex = available
+          ? _currentHomePage
+          : (_currentHomePage == 2 ? 1 : 0);
+      if (!available && _currentHomePage == 1) _currentHomePage = 0;
+      setState(() {
+        _cobraApiAvailable = available;
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && pageController.hasClients) {
+          pageController.jumpToPage(pageIndex);
+        }
+      });
+    }
+    return available;
   }
 
   @override
@@ -1079,12 +1124,12 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
   }
 
   Future<void> _listenForCallSignals() async {
-    if (_callSignalSub != null) return;
-    final subscription = cobraApiService.onCallSignal.listen(
+    if (!_cobraApiAvailable) return;
+    final subscription = _callSignalSub ??= cobraApiService.onCallSignal.listen(
       (packet) => unawaited(_handleCallSignal(packet)),
       onError: (Object error) => debugPrint('Call signaling error: $error'),
     );
-    _callSignalSub = subscription;
+    if (cobraApiService.isConnected) return;
     try {
       await connectCobraApi();
     } catch (error) {
@@ -1144,6 +1189,7 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
   }
 
   Future<void> _openPeerCall() async {
+    if (!_cobraApiAvailable) return;
     if (!tunnelConnected) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Connect the VPN peer before calling.')),

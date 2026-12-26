@@ -1,4 +1,6 @@
+import 'package:aran/components/animations/tiles.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:aran/models/installed_app.dart';
 import 'package:aran/services/installed_apps_service.dart';
 import 'package:aran/widgets/installed_app_icon.dart';
@@ -178,15 +180,32 @@ class _InstalledAppsScreenState extends State<InstalledAppsScreen> {
             ),
           ),
           Expanded(
-            child: _loadError != null
-                ? Center(child: Text('Failed to load apps: $_loadError'))
-                : ListView.builder(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                IgnorePointer(
+                  child: Opacity(
+                    opacity: 0.2,
+                    child: SvgPicture.asset(
+                      'assets/images/nataraj.svg',
+                      colorFilter: const ColorFilter.mode(
+                        Color.fromRGBO(0, 255, 65, 1),
+                        BlendMode.srcIn,
+                      ),
+                      fit: BoxFit.contain,
+                    ),
+                  ),
+                ),
+                if (_loadError != null)
+                  Center(child: Text('Failed to load apps: $_loadError'))
+                else
+                  ListView.builder(
                     padding: EdgeInsets.zero,
                     itemCount: _filteredApps.length,
                     itemBuilder: (context, index) {
                       final app = _filteredApps[index].app;
                       return Material(
-                        color: const Color.fromRGBO(5, 8, 5, 0.95),
+                        color: Colors.transparent,
                         child: ListTile(
                           key: ValueKey(app.packageName),
                           onTap: () =>
@@ -213,7 +232,7 @@ class _InstalledAppsScreenState extends State<InstalledAppsScreen> {
                               color: Color.fromRGBO(0, 255, 65, 1),
                             ),
                           ),
-                          tileColor: const Color.fromRGBO(5, 8, 5, 1),
+                          tileColor: const Color.fromRGBO(5, 8, 5, 0.62),
                           hoverColor: const Color.fromARGB(134, 35, 53, 88),
                           titleAlignment: ListTileTitleAlignment.center,
                           style: ListTileStyle.list,
@@ -221,6 +240,13 @@ class _InstalledAppsScreenState extends State<InstalledAppsScreen> {
                       );
                     },
                   ),
+                // if(_isLoading) ...[
+                // Center(
+                //   child: FlipTileGrid(path: 'assets/images/nataraj.svg'),
+                // ),
+                // ],
+              ],
+            ),
           ),
         ],
       ),
