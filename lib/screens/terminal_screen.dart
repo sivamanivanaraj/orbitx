@@ -79,6 +79,12 @@ class _XtermState extends State<Xterm> with SingleTickerProviderStateMixin {
     }
   }
 
+  Future<void> sayHello() async {
+    await ttsIpcService.speak(
+      'Welcome to Aran. I am your AI assistant. How can I help you today?',
+    );
+  }
+
   void _handleActivateMode(String mode) {
     if (mode == 'ai' && !_aiModeActive) {
       setState(() {
@@ -89,6 +95,7 @@ class _XtermState extends State<Xterm> with SingleTickerProviderStateMixin {
         setState(() {
           _terminalVisible = false;
         });
+        unawaited(sayHello());
       });
     }
 
@@ -412,9 +419,8 @@ class _ActivateCommandInput {
   final Terminal terminal;
   final ValueChanged<String> onMode;
 
-  String _candidate = '';
-  String _activateLine = '';
-  bool _intercepting = false;
+  String _bufferedLine = '';
+  bool _bufferingLine = false;
   bool _skipLineFeed = false;
 
   void add(String data, void Function(String) forward) {
@@ -426,14 +432,15 @@ class _ActivateCommandInput {
         if (char == '\n') continue;
       }
 
-      if (_intercepting) {
-        _handleActivateInput(char);
+      if (_bufferingLine) {
+        _handleBufferedInput(char, forward);
         continue;
       }
 
-      if (_candidate.isEmpty) {
+      if (_bufferedLine.isEmpty) {
         if (char == 'a') {
-          _candidate = char;
+          _bufferingLine = true;
+          _bufferedLine = char;
           terminal.write(char);
         } else {
           forward(char);
@@ -441,72 +448,55 @@ class _ActivateCommandInput {
         continue;
       }
 
-      _candidate += char;
-      if (char == '\r' || char == '\n') {
-        final command = _candidate.substring(0, _candidate.length - 1);
-        if (command == 'activate') {
-          terminal.write('\r\n');
-          _runActivateCommand(command);
-          _skipLineFeed = char == '\r';
-        } else {
-          _eraseCandidateEcho(_candidate.length - 1);
-          forward(_candidate);
-        }
-        _candidate = '';
-        continue;
-      }
-
-      if (_candidate == 'activate') {
-        terminal.write(char);
-        continue;
-      }
-      if (_candidate.startsWith('activate') &&
-          _candidate.length == 'activate'.length + 1 &&
-          _candidate.substring('activate'.length).trim().isEmpty) {
-        _intercepting = true;
-        _activateLine = _candidate;
-        terminal.write(char);
-        _candidate = '';
-        continue;
-      }
-
-      if ('activate'.startsWith(_candidate)) {
-        terminal.write(char);
-      } else {
-        _eraseCandidateEcho(_candidate.length - 1);
-        forward(_candidate);
-        _candidate = '';
-      }
+      forward(char);
     }
   }
 
-  void _eraseCandidateEcho(int characterCount) {
-    if (characterCount <= 0) return;
-    terminal.write(List.filled(characterCount, '\b \b').join());
-  }
-
-  void _handleActivateInput(String char) {
+  void _handleBufferedInput(String char, void Function(String) forward) {
     if (char == '\r' || char == '\n') {
-      terminal.write('\r\n');
-      _runActivateCommand(_activateLine);
-      _reset();
+      if (_isActivateCommand(_bufferedLine)) {
+        terminal.write('\r\n');
+        _runActivateCommand(_bufferedLine);
+      } else {
+        _eraseBufferedLine();
+        terminal.write('\r\n');
+        forward('$_bufferedLine$char');
+      }
+      _bufferedLine = '';
+      _bufferingLine = false;
       _skipLineFeed = char == '\r';
     } else if (char == '\b' || char == '\x7f') {
-      if (_activateLine.isNotEmpty) {
-        final runes = _activateLine.runes.toList()..removeLast();
-        _activateLine = String.fromCharCodes(runes);
+      if (_bufferedLine.isNotEmpty) {
+        final runes = _bufferedLine.runes.toList()..removeLast();
+        _bufferedLine = String.fromCharCodes(runes);
         terminal.write('\b \b');
       }
     } else if (char == '\x03') {
+      _eraseBufferedLine();
       terminal.write('^C\r\n');
-      _reset();
+      _bufferedLine = '';
+      _bufferingLine = false;
     } else if (char == '\x15') {
-      _activateLine = '';
+      _eraseBufferedLine();
+      _bufferedLine = '';
       terminal.write('\r\x1b[2K');
     } else {
-      _activateLine += char;
+      _bufferedLine += char;
       terminal.write(char);
     }
+  }
+
+  bool _isActivateCommand(String line) {
+    final trimmed = line.trimLeft();
+    return trimmed == 'activate' ||
+        (trimmed.startsWith('activate') &&
+            trimmed.length > 'activate'.length &&
+            RegExp(r'\s').hasMatch(trimmed['activate'.length]));
+  }
+
+  void _eraseBufferedLine() {
+    if (_bufferedLine.isEmpty) return;
+    terminal.write(List.filled(_bufferedLine.runes.length, '\b \b').join());
   }
 
   void _runActivateCommand(String commandLine) {
@@ -530,11 +520,6 @@ class _ActivateCommandInput {
     }
 
     terminal.write('activate is reserved keyword\r\n');
-  }
-
-  void _reset() {
-    _activateLine = '';
-    _intercepting = false;
   }
 }
 

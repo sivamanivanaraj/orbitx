@@ -47,6 +47,30 @@ class TtsIpcService {
   bool _started = false;
   bool _disposed = false;
 
+  Future<void> speak(String text) async {
+    if (!Platform.isAndroid) {
+      throw UnsupportedError('Native TTS is only available on Android.');
+    }
+    if (_disposed) {
+      throw StateError('The TTS service has been disposed.');
+    }
+
+    final normalizedText = text.trim();
+    if (normalizedText.isEmpty) {
+      throw const FormatException('TTS request text is empty or invalid.');
+    }
+    if (normalizedText.length > _maxTextLength) {
+      throw FormatException(
+        'TTS request text exceeds $_maxTextLength characters.',
+      );
+    }
+
+    await start();
+    final utteranceId =
+        'flutter-${DateTime.now().microsecondsSinceEpoch}-${++_nextUtteranceId}';
+    await _speakLocally(normalizedText, utteranceId);
+  }
+
   Future<void> start() async {
     if (_started || _disposed) return;
     _started = true;
@@ -154,11 +178,7 @@ class TtsIpcService {
 
       utteranceId = requestKey ?? '${packet.streamId}-${++_nextUtteranceId}';
       final text = rawText.trim();
-      _utteranceText[utteranceId] = text;
-      await _ttsMethods.invokeMethod<void>('speak', {
-        'text': text,
-        'utteranceId': utteranceId,
-      });
+      await _speakLocally(text, utteranceId);
       await _replyToTtsRequest(packet, accepted: true);
       if (requestKey != null) {
         _handledRequestIds.add(requestKey);
@@ -175,6 +195,19 @@ class TtsIpcService {
         accepted: false,
         error: error.toString(),
       );
+      rethrow;
+    }
+  }
+
+  Future<void> _speakLocally(String text, String utteranceId) async {
+    _utteranceText[utteranceId] = text;
+    try {
+      await _ttsMethods.invokeMethod<void>('speak', {
+        'text': text,
+        'utteranceId': utteranceId,
+      });
+    } catch (_) {
+      _utteranceText.remove(utteranceId);
       rethrow;
     }
   }
